@@ -1,4 +1,4 @@
-const MODEL = 'gemini-2.5-flash-lite';
+const MODEL = 'gemini-3.5-flash-lite';
 const STYLE_GUIDES = {
   hard: 'HARD / DIRECT: Be firm, blunt, assertive and direct. Remove unnecessary politeness and weak wording. Make the message sound serious and decisive, but do not add insults, threats, profanity, legal claims, deadlines, facts, or commitments that the source does not contain.',
   friendly: 'FRIENDLY / NATURAL: Sound warm, relaxed, natural and human, like a message to a good colleague or acquaintance. Avoid stiff corporate language and excessive formality. Stay confident and clear.',
