@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#292d34" />
+  <meta name="description" content="LINGO AI — перевод и улучшение сообщений на английском и польском." />
+  <title>LINGO AI — Translator & Writing Assistant</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar">
+      <a class="brand" href="#" aria-label="LINGO AI home">
+        <span class="brand-mark">L<span>.</span></span>
+        <span class="brand-copy"><strong>LINGO</strong><small>AI COMMUNICATION</small></span>
+      </a>
+      <div class="side-label">WORKSPACE</div>
+      <button class="side-item active" type="button"><span class="side-icon">⇄</span> Переводчик</button>
+      <div class="sidebar-bottom">
+        <div class="privacy-card"><span class="privacy-icon">✦</span><div><strong>Твои слова. Точнее.</strong><p>Перевод с пониманием смысла, а не дословная замена слов.</p></div></div>
+        <div class="sidebar-foot">LINGO AI <span>·</span> FREE EDITION</div>
+      </div>
+    </aside>
+
+    <main class="main-area">
+      <header class="topbar">
+        <div><div class="eyebrow">AI WRITING WORKSPACE</div><h1>Переводчик <span>&</span> редактор</h1></div>
+        <div class="top-right"><span class="free-pill"><i></i> Бесплатный режим</span><div class="avatar">IG</div></div>
+      </header>
+
+      <section class="intro-row">
+        <div><h2>Скажи как есть. Мы улучшим подачу.</h2><p>Вставь сообщение на любом языке — получи естественные версии на английском и польском.</p></div>
+        <div class="language-flow"><span class="lang-chip source-chip">🌐 AUTO DETECT</span><span class="flow-arrow">→</span><span class="lang-chip">🇬🇧 EN</span><span class="lang-chip">🇵🇱 PL</span></div>
+      </section>
+
+      <section class="style-section">
+        <div class="section-heading"><div><span class="eyebrow">CHOOSE YOUR TONE</span><h3>Стиль общения</h3></div><span class="confidence-note"><span>✓</span> Уверенная подача в каждом стиле</span></div>
+        <div class="style-grid" role="group" aria-label="Стиль общения">
+          <button class="style-card" data-style="hard" type="button"><span class="style-symbol hard-symbol">↗</span><span class="style-text"><strong>Hard / Direct</strong><small>Жёстко и прямо</small></span><span class="radio-dot"></span></button>
+          <button class="style-card" data-style="friendly" type="button"><span class="style-symbol friendly-symbol">☺</span><span class="style-text"><strong>Friendly / Natural</strong><small>Живо и по-человечески</small></span><span class="radio-dot"></span></button>
+          <button class="style-card selected" data-style="business" type="button"><span class="style-symbol business-symbol">▤</span><span class="style-text"><strong>Business / Professional</strong><small>Спокойно и делово</small></span><span class="radio-dot"></span></button>
+          <button class="style-card" data-style="formal" type="button"><span class="style-symbol formal-symbol">§</span><span class="style-text"><strong>Formal / Legal</strong><small>Официально и точно</small></span><span class="radio-dot"></span></button>
+        </div>
+      </section>
+
+      <section class="workspace">
+        <div class="panel input-panel">
+          <div class="panel-head"><div><span class="panel-kicker">01 / INPUT</span><h3>Исходное сообщение</h3></div><span class="detect-badge"><i></i> Язык определяется автоматически</span></div>
+          <textarea id="sourceText" maxlength="12000" placeholder="Напиши или вставь сообщение здесь...\n\nМожно писать на русском, украинском, польском, английском или любом другом языке."></textarea>
+          <div class="panel-foot"><span id="charCount">0 символов</span><div class="input-actions"><button class="text-action" id="copySource" type="button" title="Скопировать исходный текст">▢ <span>Копировать</span></button><button class="text-action clear-action" id="clearSource" type="button">Очистить</button></div></div>
+        </div>
+        <div class="center-action"><div class="sparkle">✦</div><button id="translateBtn" class="translate-button" type="button"><span class="button-icon">✧</span><span>Перевести и улучшить</span><span class="button-arrow">→</span></button><p>AI сохраняет смысл<br>и улучшает формулировки</p></div>
+        <div class="panel results-panel">
+          <div class="panel-head"><div><span class="panel-kicker">02 / RESULTS</span><h3>Готовые переводы</h3></div><span class="result-status" id="resultStatus">Ожидает текст</span></div>
+          <div class="result-card">
+            <div class="result-title"><div class="language-title"><span class="flag">🇬🇧</span><div><strong>English</strong><small>Английский</small></div></div><button class="copy-button" data-copy="english" type="button" disabled>▢ Копировать</button></div>
+            <div class="result-text placeholder" id="englishResult">Твой английский перевод появится здесь...</div>
+          </div>
+          <div class="result-card">
+            <div class="result-title"><div class="language-title"><span class="flag">🇵🇱</span><div><strong>Polski</strong><small>Польский</small></div></div><button class="copy-button" data-copy="polish" type="button" disabled>▢ Копировать</button></div>
+            <div class="result-text placeholder" id="polishResult">Tutaj pojawi się polskie tłumaczenie...</div>
+          </div>
+          <div class="result-bottom"><span id="resultHint">Выбери стиль и добавь исходный текст</span><button id="improveBtn" class="improve-button" type="button" disabled>✦ Улучшить готовый перевод</button></div>
+        </div>
+      </section>
+      <footer class="page-footer"><span>LINGO AI <b>·</b> Clear words. Strong communication.</span><span>Без истории переводов · Стиль сохраняется автоматически</span></footer>
+    </main>
+  </div>
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  <script src="/app.js"></script>
+</body>
+</html>
