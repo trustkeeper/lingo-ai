@@ -1,0 +1,11 @@
+ОБНОВЛЕНИЕ LINGO AI — ТРИ ЯЗЫКА
+
+1. Распакуй архив.
+2. Открой папку lingo-ai-v2.
+3. Открой свой GitHub-репозиторий lingo-ai.
+4. Add file -> Upload files.
+5. Перетащи ВСЁ содержимое папки lingo-ai-v2 в корень репозитория (не саму папку и не ZIP).
+6. Подтверди Commit changes. Должны замениться index.html, app.js, styles.css, netlify.toml и netlify/functions/translate.js; README_RU.md и TECHNICAL_SPEC_RU.md добавятся как документы.
+7. Netlify должен автоматически запустить новый deploy.
+8. GEMINI_API_KEY в Netlify не меняй. Его нельзя загружать на GitHub.
+9. Проверь публичную видимость сайта в Netlify: Manage -> Your app -> Who can see it -> Public.
