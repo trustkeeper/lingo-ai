@@ -1,0 +1,19 @@
+LINGO AI — Logistics Assistant
+
+Что добавлено:
+- Раздел Workspace (название на английском, интерфейс на русском).
+- Logistics Assistant: заметки и шаблоны сообщений.
+- Создание, просмотр, поиск, копирование, редактирование и удаление записей.
+- Записи сохраняются в Supabase и защищены существующей RLS-политикой.
+
+ВАЖНО: перед использованием один раз запусти файл supabase/migration_notes_kind.sql в Supabase → SQL Editor → Run.
+
+Загрузка обновления:
+1. Распакуй архив на компьютере.
+2. В GitHub открой репозиторий lingo-ai → Add file → Upload files.
+3. Загрузи содержимое папки lingo-ai-v2 в корень репозитория, сохранив структуру папок.
+4. Commit changes. Дождись автоматического Production deploy в Netlify.
+5. После деплоя выполни SQL-миграцию из файла supabase/migration_notes_kind.sql.
+6. Открой сайт, войди в аккаунт → Logistics Assistant.
+
+Freight Rate Intelligence пока остаётся обозначенным как «В разработке». Загрузку документов добавим отдельным этапом после настройки приватного Supabase Storage.

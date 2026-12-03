@@ -86,14 +86,35 @@
     <header class="private-topbar"><a class="brand private-brand" href="#translator"><span class="brand-mark">L<span>.</span></span><span class="brand-copy"><strong>LINGO</strong><small>PRIVATE WORKSPACE</small></span></a><button class="back-button" id="backToTranslator" type="button">← К переводчику</button></header>
     <section class="private-content" id="privateContent">
       <div class="private-eyebrow">PERSONAL WORKSPACE</div>
-      <h1>Рабочее пространство</h1>
+      <h1>Workspace</h1>
       <p class="private-lead">Здесь будут твои рабочие инструменты, документы и история реальных перевозок. Доступ закрыт для публичных посетителей.</p>
-      <div class="private-grid">
-        <article class="private-module"><span class="module-icon">✎</span><div><h2>Logistics Assistant</h2><p>Заметки, шаблоны ответов, рабочие документы.</p></div><span class="module-status">Следующий этап</span></article>
-        <article class="private-module"><span class="module-icon">↗</span><div><h2>Freight Rate Intelligence</h2><p>История закрытых перевозок и интеллектуальная оценка ставок.</p></div><span class="module-status">Следующий этап</span></article>
+      <div class="private-grid" id="moduleGrid">
+        <button class="private-module module-button" id="openLogistics" type="button"><span class="module-icon">✎</span><span class="module-copy"><h2>Logistics Assistant</h2><p>Заметки, шаблоны ответов и рабочие документы.</p></span><span class="module-status">Открыть →</span></button>
+        <article class="private-module"><span class="module-icon">↗</span><div class="module-copy"><h2>Freight Rate Intelligence</h2><p>История закрытых перевозок и интеллектуальная оценка ставок.</p></div><span class="module-status">В разработке</span></article>
       </div>
       <div class="auth-state" id="authState">Проверяем авторизацию…</div>
       <button class="logout-button" id="logoutButton" type="button" hidden>Выйти из аккаунта</button>
+    </section>
+    <section class="module-screen" id="logisticsScreen" hidden>
+      <div class="module-screen-top"><button class="back-button" id="backToWorkspace" type="button">← Workspace</button><span class="private-eyebrow">LOGISTICS ASSISTANT</span></div>
+      <div class="module-heading"><div><h1>Logistics Assistant</h1><p>Твои личные заметки и готовые шаблоны для работы.</p></div><button class="primary-action" id="newNoteButton" type="button">＋ Новая запись</button></div>
+      <div class="notes-toolbar">
+        <div class="note-tabs" role="group" aria-label="Тип записей"><button class="note-tab active" data-kind="all" type="button">Все записи</button><button class="note-tab" data-kind="note" type="button">Заметки</button><button class="note-tab" data-kind="template" type="button">Шаблоны</button></div>
+        <input id="notesSearch" class="notes-search" type="search" placeholder="Поиск по названию и тексту…" aria-label="Поиск по заметкам">
+      </div>
+      <form class="note-editor" id="noteForm" hidden>
+        <div class="note-editor-heading"><h2 id="noteEditorTitle">Новая запись</h2><button class="icon-close" id="cancelNote" type="button" aria-label="Закрыть">×</button></div>
+        <div class="note-fields-row">
+          <label>Тип записи<select id="noteKind"><option value="note">Заметка</option><option value="template">Шаблон сообщения</option></select></label>
+          <label>Категория<input id="noteCategory" maxlength="60" placeholder="Например: Клиенты, Перевозчики, Претензии"></label>
+        </div>
+        <label>Название<input id="noteTitle" maxlength="160" placeholder="Краткое название" required></label>
+        <label>Текст<textarea id="noteBody" rows="7" maxlength="20000" placeholder="Запиши информацию или готовый шаблон сообщения…" required></textarea></label>
+        <div class="note-editor-actions"><button class="secondary-action" id="deleteNoteButton" type="button" hidden>Удалить</button><span class="editor-spacer"></span><button class="secondary-action" id="cancelNoteBottom" type="button">Отмена</button><button class="primary-action" id="saveNoteButton" type="submit">Сохранить</button></div>
+      </form>
+      <div class="notes-state" id="notesState">Загружаем записи…</div>
+      <div class="notes-list" id="notesList"></div>
+      <div class="documents-teaser"><div><strong>Документы</strong><p>Следующим этапом добавим приватное хранение PDF, Word, Excel и фотографий документов.</p></div><span>Скоро</span></div>
     </section>
   </main>
 
