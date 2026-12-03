@@ -12,12 +12,13 @@ const resultStatus = document.getElementById('resultStatus');
 const resultHint = document.getElementById('resultHint');
 const toast = document.getElementById('toast');
 let selectedStyle = localStorage.getItem(STYLE_KEY) || 'business';
+if (selectedStyle === 'hard') selectedStyle = 'assertive'; // migrate the previous style identifier
 let lastSource = '';
 let lastResults = { english: '', polish: '', russian: '' };
 let busy = false;
 
 function selectStyle(style) {
-  selectedStyle = ['hard', 'friendly', 'business', 'formal'].includes(style) ? style : 'business';
+  selectedStyle = ['business', 'assertive', 'friendly', 'formal'].includes(style) ? style : 'business';
   localStorage.setItem(STYLE_KEY, selectedStyle);
   styleCards.forEach(card => card.classList.toggle('selected', card.dataset.style === selectedStyle));
 }

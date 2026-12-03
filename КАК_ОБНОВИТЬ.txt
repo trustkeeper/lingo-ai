@@ -1,11 +1,14 @@
-ОБНОВЛЕНИЕ LINGO AI — ТРИ ЯЗЫКА
+ОБНОВЛЕНИЕ LINGO AI — PUBLIC TRANSLATOR + PRIVATE WORKSPACE
 
 1. Распакуй архив.
 2. Открой папку lingo-ai-v2.
 3. Открой свой GitHub-репозиторий lingo-ai.
 4. Add file -> Upload files.
 5. Перетащи ВСЁ содержимое папки lingo-ai-v2 в корень репозитория (не саму папку и не ZIP).
-6. Подтверди Commit changes. Должны замениться index.html, app.js, styles.css, netlify.toml и netlify/functions/translate.js; README_RU.md и TECHNICAL_SPEC_RU.md добавятся как документы.
-7. Netlify должен автоматически запустить новый deploy.
-8. GEMINI_API_KEY в Netlify не меняй. Его нельзя загружать на GitHub.
-9. Проверь публичную видимость сайта в Netlify: Manage -> Your app -> Who can see it -> Public.
+6. Проверь, что в корне появились index.html, app.js, auth.js, styles.css, netlify.toml, папки netlify и supabase, а также документы README_RU.md и SETUP_PRIVATE_WORKSPACE_RU.md.
+7. Подтверди Commit changes. Netlify должен автоматически запустить новый deploy.
+8. GEMINI_API_KEY не меняй. Его нельзя загружать на GitHub.
+9. Публичный переводчик останется открытым для всех. Не закрывай сайт в Netlify.
+10. Авторизация пока требует отдельной настройки Supabase. Выполни шаги из SETUP_PRIVATE_WORKSPACE_RU.md: создай Supabase project, добавь SUPABASE_URL и SUPABASE_ANON_KEY в Netlify, выполни supabase/schema.sql, создай свой аккаунт вручную и запусти новый deploy.
+
+ВАЖНО: никогда не добавляй Supabase service_role key в GitHub, HTML или браузерный JavaScript. Нужен только anon/public key. Не включай публичную регистрацию.

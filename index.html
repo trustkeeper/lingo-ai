@@ -18,8 +18,15 @@
         <span class="brand-mark">L<span>.</span></span>
         <span class="brand-copy"><strong>LINGO</strong><small>AI COMMUNICATION</small></span>
       </a>
-      <div class="side-label">WORKSPACE</div>
-      <button class="side-item active" type="button"><span class="side-icon">⇄</span> Переводчик и редактор</button>
+      <div class="side-label">LINGO AI WORKSPACE</div>
+      <nav class="side-nav" aria-label="Основная навигация">
+        <button class="side-item active" data-view="translator" type="button"><span class="side-icon">⇄</span><span>Переводчик</span><span class="nav-tag public-tag">PUBLIC</span></button>
+        <button class="side-item locked-item" data-view="private" type="button"><span class="side-icon">▦</span><span>Личный кабинет</span><span class="nav-lock">⌑</span></button>
+      </nav>
+      <div class="side-caption">В личном кабинете будут доступны:</div>
+      <div class="side-subnav">
+        <span>Заметки и шаблоны</span><span>Документы</span><span>История перевозок</span><span>Анализ ставок</span>
+      </div>
       <div class="sidebar-bottom">
         <div class="privacy-card"><span class="privacy-icon">✦</span><div><strong>Твои слова. Точнее.</strong><p>AI понимает смысл, цель сообщения и помогает выразить мысль естественно.</p></div></div>
         <div class="sidebar-foot">LINGO AI <span>·</span> FREE EDITION</div>
@@ -29,7 +36,7 @@
     <main class="main-area">
       <header class="topbar">
         <div><div class="eyebrow">AI WRITING WORKSPACE</div><h1>Переводчик <span>&</span> редактор</h1></div>
-        <div class="top-right"><span class="free-pill"><i></i> Бесплатный режим</span><div class="avatar">IG</div></div>
+        <div class="top-right"><span class="free-pill"><i></i> Публичный переводчик</span><button class="login-button" id="openAuth" type="button">Войти <span>→</span></button></div>
       </header>
 
       <section class="intro-row">
@@ -40,10 +47,10 @@
       <section class="style-section">
         <div class="section-heading"><div><span class="eyebrow">CHOOSE YOUR TONE</span><h3>Стиль общения</h3></div><span class="confidence-note"><span>✓</span> Уверенная подача в каждом стиле</span></div>
         <div class="style-grid" role="group" aria-label="Стиль общения">
-          <button class="style-card" data-style="hard" type="button"><span class="style-symbol hard-symbol">↗</span><span class="style-text"><strong>Hard / Direct</strong><small>Жёстко и прямо</small></span><span class="radio-dot"></span></button>
-          <button class="style-card" data-style="friendly" type="button"><span class="style-symbol friendly-symbol">☺</span><span class="style-text"><strong>Friendly / Natural</strong><small>Живо и по-человечески</small></span><span class="radio-dot"></span></button>
           <button class="style-card selected" data-style="business" type="button"><span class="style-symbol business-symbol">▤</span><span class="style-text"><strong>Business / Professional</strong><small>Спокойно и делово</small></span><span class="radio-dot"></span></button>
-          <button class="style-card" data-style="formal" type="button"><span class="style-symbol formal-symbol">§</span><span class="style-text"><strong>Formal / Legal</strong><small>Официально и точно</small></span><span class="radio-dot"></span></button>
+          <button class="style-card" data-style="assertive" type="button"><span class="style-symbol hard-symbol">↗</span><span class="style-text"><strong>Assertive / Direct</strong><small>Уверенно и прямо</small></span><span class="radio-dot"></span></button>
+          <button class="style-card" data-style="friendly" type="button"><span class="style-symbol friendly-symbol">☺</span><span class="style-text"><strong>Friendly / Natural</strong><small>Живо и по-человечески</small></span><span class="radio-dot"></span></button>
+          <button class="style-card" data-style="formal" type="button"><span class="style-symbol formal-symbol">§</span><span class="style-text"><strong>Formal / Legal</strong><small>Официально и юридически</small></span><span class="radio-dot"></span></button>
         </div>
       </section>
 
@@ -74,7 +81,42 @@
       <footer class="page-footer"><span>LINGO AI <b>·</b> Clear words. Strong communication.</span><span>Без истории переводов · Стиль сохраняется автоматически</span></footer>
     </main>
   </div>
+
+  <main class="private-view" id="privateView" hidden>
+    <header class="private-topbar"><a class="brand private-brand" href="#translator"><span class="brand-mark">L<span>.</span></span><span class="brand-copy"><strong>LINGO</strong><small>PRIVATE WORKSPACE</small></span></a><button class="back-button" id="backToTranslator" type="button">← К переводчику</button></header>
+    <section class="private-content" id="privateContent">
+      <div class="private-eyebrow">PERSONAL WORKSPACE</div>
+      <h1>Рабочее пространство</h1>
+      <p class="private-lead">Здесь будут твои рабочие инструменты, документы и история реальных перевозок. Доступ закрыт для публичных посетителей.</p>
+      <div class="private-grid">
+        <article class="private-module"><span class="module-icon">✎</span><div><h2>Logistics Assistant</h2><p>Заметки, шаблоны ответов, рабочие документы.</p></div><span class="module-status">Следующий этап</span></article>
+        <article class="private-module"><span class="module-icon">↗</span><div><h2>Freight Rate Intelligence</h2><p>История закрытых перевозок и интеллектуальная оценка ставок.</p></div><span class="module-status">Следующий этап</span></article>
+      </div>
+      <div class="auth-state" id="authState">Проверяем авторизацию…</div>
+      <button class="logout-button" id="logoutButton" type="button" hidden>Выйти из аккаунта</button>
+    </section>
+  </main>
+
+  <section class="auth-overlay" id="authOverlay" hidden aria-modal="true" role="dialog" aria-labelledby="authTitle">
+    <div class="auth-dialog">
+      <button class="auth-close" id="closeAuth" type="button" aria-label="Закрыть">×</button>
+      <div class="auth-mark">L<span>.</span></div>
+      <div class="private-eyebrow">PRIVATE WORKSPACE</div>
+      <h2 id="authTitle">Вход в LINGO AI</h2>
+      <p>Личный кабинет доступен только авторизованному пользователю.</p>
+      <form id="loginForm">
+        <label for="loginEmail">Электронная почта</label>
+        <input id="loginEmail" type="email" autocomplete="username" placeholder="name@example.com" required>
+        <label for="loginPassword">Пароль</label>
+        <input id="loginPassword" type="password" autocomplete="current-password" placeholder="Твой пароль" required>
+        <button class="auth-submit" type="submit">Войти в кабинет <span>→</span></button>
+      </form>
+      <div class="auth-message" id="authMessage" role="status">Регистрация для посторонних пользователей отключена. Аккаунт создаётся владельцем через Supabase.</div>
+    </div>
+  </section>
+
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
   <script src="/app.js"></script>
+  <script type="module" src="/auth.js"></script>
 </body>
 </html>
