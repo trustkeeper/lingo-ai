@@ -71,18 +71,53 @@ function clearImage() {
 }
 
 document.getElementById('removeImage').addEventListener('click', clearImage);
-imageInput.addEventListener('change', () => {
-  const file = imageInput.files?.[0];
+
+function useImageFile(file) {
   if (!file) return;
   const allowed = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
-  if (!allowed.includes(file.type)) { clearImage(); return notify('Please choose a JPG, PNG, WEBP or GIF image.'); }
-  if (file.size > 4 * 1024 * 1024) { clearImage(); return notify('The image must be 4 MB or smaller.'); }
+  if (!allowed.includes(file.type)) return notify('Please use a JPG, PNG, WEBP or GIF image.');
+  if (file.size > 4 * 1024 * 1024) return notify('The image must be 4 MB or smaller.');
   selectedImage = file;
+  imageInput.value = '';
   if (selectedImageUrl) URL.revokeObjectURL(selectedImageUrl);
   selectedImageUrl = URL.createObjectURL(file);
   imagePreviewImg.src = selectedImageUrl;
-  imageFileName.textContent = file.name;
+  imageFileName.textContent = file.name || 'Pasted image';
   imagePreview.hidden = false;
+  notify('Image attached. Press Translate & Improve to read and translate it.');
+}
+
+imageInput.addEventListener('change', () => useImageFile(imageInput.files?.[0]));
+
+// Allow image files to be dropped directly onto the text input.
+source.addEventListener('dragover', event => {
+  if ([...(event.dataTransfer?.items || [])].some(item => item.kind === 'file' && item.type.startsWith('image/'))) {
+    event.preventDefault();
+    event.dataTransfer.dropEffect = 'copy';
+    source.classList.add('image-drag-over');
+  }
+});
+source.addEventListener('dragleave', event => {
+  if (!source.contains(event.relatedTarget)) source.classList.remove('image-drag-over');
+});
+source.addEventListener('drop', event => {
+  const files = [...(event.dataTransfer?.files || [])];
+  const image = files.find(file => file.type.startsWith('image/'));
+  if (!image) return;
+  event.preventDefault();
+  source.classList.remove('image-drag-over');
+  useImageFile(image);
+});
+
+// Allow screenshots and copied image files to be pasted with Cmd+V / Ctrl+V.
+source.addEventListener('paste', event => {
+  const items = [...(event.clipboardData?.items || [])];
+  const imageItem = items.find(item => item.kind === 'file' && item.type.startsWith('image/'));
+  const image = imageItem?.getAsFile();
+  if (image) {
+    event.preventDefault();
+    useImageFile(image);
+  }
 });
 
 function fileToDataUrl(file) {
