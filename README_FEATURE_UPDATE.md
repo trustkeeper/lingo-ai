@@ -23,3 +23,13 @@ Upload/replace the changed files in the existing GitHub repository:
 - `public/styles.css`
 
 Keep Cloudflare Production variables/secrets unchanged. Do not upload API keys. Wait for Cloudflare deployment status `Ready`, then test all five languages, image OCR, PDF questions, history, editor, key-data check, and retry behavior.
+
+
+## Notes & Templates enhancement
+- Added persistent pin/unpin controls for entries.
+- Added debounced autosave (900 ms) with visible Saving / Saved / retry status.
+- Existing manual Save remains available.
+- Existing Supabase notes table and per-user RLS are reused.
+
+### Required database step for existing installations
+Before deploying, run `supabase/migration_notes_pinned.sql` once in the Supabase SQL Editor. This adds only the `pinned` column and its supporting index. It does not change or recreate RLS policies or existing entries.

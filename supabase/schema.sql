@@ -8,6 +8,7 @@ create table if not exists public.notes (
   title text not null default '',
   body text not null default '',
   category text not null default 'Uncategorised',
+  pinned boolean not null default false,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
@@ -46,5 +47,6 @@ create policy "Users manage only their own shipments" on public.shipments
   for all to authenticated using (auth.uid() = user_id) with check (auth.uid() = user_id);
 
 create index if not exists notes_user_updated_idx on public.notes(user_id, updated_at desc);
+create index if not exists notes_user_pinned_updated_idx on public.notes(user_id, pinned desc, updated_at desc);
 create index if not exists shipments_user_sale_date_idx on public.shipments(user_id, sale_date desc);
 create index if not exists shipments_user_route_idx on public.shipments(user_id, origin_country, origin_postcode, destination_country, destination_postcode);

@@ -18,6 +18,10 @@ let currentSession = null;
 let notes = [];
 let activeKind = 'all';
 let editingId = null;
+let autosaveTimer = null;
+let autosaveInFlight = false;
+let autosaveDirty = false;
+let editorGeneration = 0;
 
 function showMessage(message, isError = false) {
   authMessage.textContent = message;
@@ -99,7 +103,7 @@ function filteredNotes() {
     const kindMatch = activeKind === 'all' || item.kind === activeKind;
     const textMatch = !query || `${item.title} ${item.body} ${item.category}`.toLocaleLowerCase('en-GB').includes(query);
     return kindMatch && textMatch;
-  });
+  }).sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)) || new Date(b.updated_at) - new Date(a.updated_at));
 }
 function renderNotes() {
   const items = filteredNotes();
@@ -115,7 +119,7 @@ function renderNotes() {
       <div class="note-card-top"><div>
         <h3>${escapeText(item.title)}</h3>
         <div class="note-meta"><span class="note-chip">${item.kind === 'template' ? 'Message Template' : 'Note'}</span><span class="note-chip">${escapeText(item.category || 'Uncategorised')}</span><span class="note-date">${escapeText(formatDate(item.updated_at))}</span></div>
-      </div><div class="note-card-actions"><button class="small-action" data-action="copy" type="button">Copy</button><button class="small-action" data-action="edit" type="button">Edit</button></div></div>
+      </div><div class="note-card-actions"><button class="small-action" data-action="pin" type="button">${item.pinned ? '★ Pinned' : '☆ Pin'}</button><button class="small-action" data-action="copy" type="button">Copy</button><button class="small-action" data-action="edit" type="button">Edit</button></div></div>
       <p class="note-body">${escapeText(item.body)}</p>
     </article>`).join('');
 }
@@ -140,11 +144,32 @@ function openEditor(item = null) {
   document.getElementById('noteTitle').value = item?.title || '';
   document.getElementById('noteBody').value = item?.body || '';
   document.getElementById('deleteNoteButton').hidden = !editingId;
+  setSaveStatus(editingId ? 'Saved' : 'Not saved');
+  autosaveDirty = false; clearTimeout(autosaveTimer); editorGeneration++;
   noteForm.hidden = false;
   noteForm.scrollIntoView({ behavior: 'smooth', block: 'start' });
   document.getElementById('noteTitle').focus();
 }
-function closeEditor() { noteForm.reset(); noteForm.hidden = true; editingId = null; }
+function closeEditor() { clearTimeout(autosaveTimer); if (autosaveDirty) { notify('Please wait for the entry to save before closing.'); scheduleAutosave(0); return; } noteForm.reset(); noteForm.hidden = true; editingId = null; editorGeneration++; setSaveStatus('Not saved'); }
+function setSaveStatus(value) { const el = document.getElementById('noteSaveStatus'); if (el) el.textContent = value; }
+function getEditorPayload() { return { user_id: currentSession.user.id, kind: document.getElementById('noteKind').value, category: document.getElementById('noteCategory').value.trim() || 'Uncategorised', title: document.getElementById('noteTitle').value.trim(), body: document.getElementById('noteBody').value, updated_at: new Date().toISOString() }; }
+async function persistEditor({quiet = false} = {}) {
+  if (!supabase || !currentSession?.user || noteForm.hidden) return false;
+  const payload = getEditorPayload();
+  if (!payload.title || !payload.body.trim()) { setSaveStatus('Add title and content to save'); return false; }
+  if (autosaveInFlight) { autosaveDirty = true; return false; }
+  autosaveInFlight = true; autosaveDirty = false; const generation = editorGeneration; setSaveStatus('Saving…');
+  try {
+    let result;
+    if (editingId) result = await supabase.from('notes').update(payload).eq('id', editingId).eq('user_id', currentSession.user.id);
+    else { result = await supabase.from('notes').insert(payload).select('id').single(); if (!result.error && result.data?.id && generation === editorGeneration) { editingId = result.data.id; document.getElementById('deleteNoteButton').hidden = false; document.getElementById('noteEditorTitle').textContent = 'Edit Entry'; } }
+    if (result.error) throw result.error;
+    if (generation === editorGeneration) { setSaveStatus('Saved'); if (!quiet) notify('Entry saved.'); await loadNotes(); }
+    return true;
+  } catch (error) { setSaveStatus('Save failed — retrying'); if (!quiet) notify(error.message || 'Could not save the entry.'); return false; }
+  finally { autosaveInFlight = false; if (autosaveDirty && !noteForm.hidden) scheduleAutosave(250); }
+}
+function scheduleAutosave(delay = 900) { clearTimeout(autosaveTimer); autosaveDirty = true; setSaveStatus('Unsaved changes'); autosaveTimer = setTimeout(() => persistEditor({quiet:true}), delay); }
 
 // Main navigation and login
  document.getElementById('openAuth').addEventListener('click', () => {
@@ -195,35 +220,20 @@ notesList.addEventListener('click', async event => {
   const item = notes.find(entry => entry.id === card?.dataset.id);
   if (!item) return;
   if (button.dataset.action === 'edit') openEditor(item);
+  if (button.dataset.action === 'pin') { button.disabled = true; const { error } = await supabase.from('notes').update({ pinned: !item.pinned, updated_at: new Date().toISOString() }).eq('id', item.id).eq('user_id', currentSession.user.id); button.disabled = false; if (error) { notify(error.message.includes('pinned') ? 'Run the Notes update SQL migration first.' : error.message); return; } await loadNotes(); notify(item.pinned ? 'Entry unpinned.' : 'Entry pinned.'); }
   if (button.dataset.action === 'copy') {
     try { await navigator.clipboard.writeText(item.body); notify('Text copied.'); }
     catch { notify('Could not copy the text.'); }
   }
 });
+noteForm.addEventListener('input', event => { if (event.target.matches('#noteTitle, #noteBody, #noteCategory, #noteKind')) scheduleAutosave(); });
 noteForm.addEventListener('submit', async event => {
-  event.preventDefault();
-  if (!supabase || !currentSession?.user) return notify('Please sign in first.');
+  event.preventDefault(); clearTimeout(autosaveTimer);
   const saveButton = document.getElementById('saveNoteButton');
-  const payload = {
-    user_id: currentSession.user.id,
-    kind: document.getElementById('noteKind').value,
-    category: document.getElementById('noteCategory').value.trim() || 'Uncategorised',
-    title: document.getElementById('noteTitle').value.trim(),
-    body: document.getElementById('noteBody').value.trim(),
-    updated_at: new Date().toISOString()
-  };
-  if (!payload.title || !payload.body) return notify('Enter both a title and content.');
-  const wasEditing = Boolean(editingId);
   saveButton.disabled = true; saveButton.textContent = 'Saving…';
-  try {
-    let result;
-    if (wasEditing) result = await supabase.from('notes').update(payload).eq('id', editingId).eq('user_id', currentSession.user.id);
-    else result = await supabase.from('notes').insert(payload);
-    if (result.error) throw result.error;
-    closeEditor(); await loadNotes(); notify(wasEditing ? 'Entry updated.' : 'Entry saved.');
-  } catch (error) {
-    notify(error.message || 'Could not save the entry.');
-  } finally { saveButton.disabled = false; saveButton.textContent = 'Save'; }
+  const saved = await persistEditor();
+  if (saved) { noteForm.hidden = true; noteForm.reset(); editingId = null; editorGeneration++; }
+  saveButton.disabled = false; saveButton.textContent = 'Save';
 });
 document.getElementById('deleteNoteButton').addEventListener('click', async () => {
   if (!editingId || !supabase || !currentSession?.user) return;

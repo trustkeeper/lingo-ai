@@ -123,7 +123,7 @@
         <input id="notesSearch" class="notes-search" type="search" placeholder="Search titles and content…" aria-label="Search notes">
       </div>
       <form class="note-editor" id="noteForm" hidden>
-        <div class="note-editor-heading"><h2 id="noteEditorTitle">New Entry</h2><button class="icon-close" id="cancelNote" type="button" aria-label="Close">×</button></div>
+        <div class="note-editor-heading"><h2 id="noteEditorTitle">New Entry</h2><div class="editor-heading-actions"><span id="noteSaveStatus" class="save-status" aria-live="polite">Not saved</span><button class="icon-close" id="cancelNote" type="button" aria-label="Close">×</button></div></div>
         <div class="note-fields-row">
           <label>Entry Type<select id="noteKind"><option value="note">Note</option><option value="template">Message Template</option></select></label>
           <label>Category<input id="noteCategory" maxlength="60" placeholder="e.g. Clients, Carriers, Claims"></label>
