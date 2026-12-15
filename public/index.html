@@ -66,22 +66,22 @@
           </div>
           <div class="panel-foot"><span id="charCount">0 characters</span><div class="input-actions"><button class="text-action" id="copySource" type="button" title="Copy source text">▢ <span>Copy</span></button><button class="text-action clear-action" id="clearSource" type="button">Clear</button></div></div>
         </div>
-        <div class="center-action"><div class="sparkle">✦</div><button id="translateBtn" class="translate-button" type="button"><span class="button-icon">✧</span><span>Translate & Improve</span><span class="button-arrow">→</span></button><p>Three ready-to-use versions<br>while preserving your meaning</p></div>
+        <div class="center-action"><div class="sparkle">✦</div><button id="translateBtn" class="translate-button" type="button"><span class="button-icon">✧</span><span>Translate</span><span class="button-arrow">→</span></button><p>One accurate translation<br>in your selected language</p></div>
         <div class="panel results-panel">
-          <div class="panel-head"><div><span class="panel-kicker">02 / RESULTS</span><h3>Results</h3></div><span class="result-status" id="resultStatus">Waiting for input</span></div>
-          <div class="result-card">
-            <div class="result-title"><div class="language-title"><span class="flag">🇬🇧</span><div><strong>English</strong><small>Natural English</small></div></div><button class="copy-button" data-copy="english" type="button" disabled>▢ Copy</button></div>
-            <div class="result-text placeholder" id="englishResult">Your improved English version will appear here...</div>
+          <div class="panel-head"><div><span class="panel-kicker">02 / RESULT</span><h3>Translation</h3></div><span class="result-status" id="resultStatus">Waiting for input</span></div>
+          <div class="target-language-row">
+            <label for="targetLanguage">Translate into</label>
+            <select id="targetLanguage" aria-label="Target language">
+              <option value="english">🇬🇧 English</option>
+              <option value="polish" selected>🇵🇱 Polish</option>
+              <option value="russian">🇷🇺 Russian</option>
+            </select>
           </div>
-          <div class="result-card">
-            <div class="result-title"><div class="language-title"><span class="flag">🇵🇱</span><div><strong>Polish</strong><small>Natural Polish</small></div></div><button class="copy-button" data-copy="polish" type="button" disabled>▢ Copy</button></div>
-            <div class="result-text placeholder" id="polishResult">Your improved Polish version will appear here...</div>
+          <div class="result-card single-result-card">
+            <div class="result-title"><div class="language-title"><span class="flag" id="targetLanguageFlag">🇵🇱</span><div><strong id="targetLanguageName">Polish</strong><small>Ready-to-use translation</small></div></div><button class="copy-button" id="copyTranslation" type="button" disabled>▢ Copy</button></div>
+            <div class="result-text placeholder" id="translationResult">Your translation will appear here...</div>
           </div>
-          <div class="result-card">
-            <div class="result-title"><div class="language-title"><span class="flag">🇷🇺</span><div><strong>Russian</strong><small>Clear, natural Russian</small></div></div><button class="copy-button" data-copy="russian" type="button" disabled>▢ Copy</button></div>
-            <div class="result-text placeholder" id="russianResult">Your improved Russian version will appear here...</div>
-          </div>
-          <div class="result-bottom"><span id="resultHint">Choose a style and enter your text</span><button id="improveBtn" class="improve-button" type="button" disabled>✦ Improve Results</button></div>
+          <div class="result-bottom"><span id="resultHint">Choose a target language and enter your text</span><button id="improveBtn" class="improve-button" type="button" disabled>✦ Improve Translation</button></div>
         </div>
       </section>
       <footer class="page-footer"><span>LINGO AI <b>·</b> Clear words. Strong communication.</span><span>No translation history · Your selected style is saved automatically</span></footer>

@@ -10,13 +10,14 @@ const STYLE_GUIDES = {
   formal: 'FORMAL / LEGAL: Use precise, formal, well-structured and legally careful language suitable for official correspondence, claims, contracts and disputes. Do not invent laws, legal grounds, contractual clauses, facts, admissions, deadlines or obligations. Preserve the exact meaning and degree of certainty in the source.'
 };
 
-function json(status, body) {
+function json(status, body, extraHeaders = {}) {
   return new Response(JSON.stringify(body), {
     status,
     headers: {
       'Content-Type': 'application/json; charset=utf-8',
       'Cache-Control': 'no-store',
-      'X-Content-Type-Options': 'nosniff'
+      'X-Content-Type-Options': 'nosniff',
+      ...extraHeaders
     }
   });
 }
@@ -81,31 +82,39 @@ async function handleApi(request, env) {
   if (cleanText.length > MAX_TEXT_CHARS) return json(413, { error: `Text is too long. Maximum length is ${MAX_TEXT_CHARS.toLocaleString('en-US')} characters.` });
   if (image && action === 'improve') return json(400, { error: 'Please translate the image first, then improve the generated versions.' });
 
-  const english = String(body.english || '').slice(0, MAX_TEXT_CHARS);
-  const polish = String(body.polish || '').slice(0, MAX_TEXT_CHARS);
-  const russian = String(body.russian || '').slice(0, MAX_TEXT_CHARS);
-  if (action === 'improve' && ![english, polish, russian].some(value => value.trim())) {
-    return json(400, { error: 'Generate the three language versions first, then use Improve.' });
+  const targetLanguage = ['english', 'polish', 'russian'].includes(body.targetLanguage) ? body.targetLanguage : 'polish';
+  const targetNames = { english: 'English', polish: 'Polish', russian: 'Russian' };
+  const targetName = targetNames[targetLanguage];
+  const currentTranslation = String(body.currentTranslation || '').slice(0, MAX_TEXT_CHARS);
+  if (action === 'improve' && !currentTranslation.trim()) {
+    return json(400, { error: 'Translate the text first, then use Improve.' });
   }
 
+  const styleGuide = STYLE_GUIDES[style] || STYLE_GUIDES.business;
   const task = action === 'improve'
-    ? `Refine the three current language versions below. Improve clarity, grammar, flow, naturalness and effectiveness in the selected style. Keep all three aligned with the user's original meaning and intent. If a version is already in its target language, edit it in that same language rather than translating it into another language. Preserve all facts, names, figures, dates, terms, conditions, uncertainty and commitments. Do not add unsupported information.\n\nUSER'S ORIGINAL TEXT:\n${cleanText}\n\nCURRENT ENGLISH VERSION:\n${english}\n\nCURRENT POLISH VERSION:\n${polish}\n\nCURRENT RUSSIAN VERSION:\n${russian}`
-    : `Detect the source language automatically. The source may be ANY language, including Russian, Ukrainian, Polish, English, German, French, Italian, Spanish, Arabic and others.\n\n${image ? `IMAGE INPUT: Read all visible text in the attached image. Transcribe it accurately into extractedText. Preserve paragraph breaks, line breaks, lists and the original reading order. Then translate and improve the extracted content into all three target languages.\n${cleanText ? `USER'S ADDITIONAL INSTRUCTIONS / CONTEXT:\n${cleanText}` : ''}` : `TEXT INPUT:\n${cleanText}`}\n\nProduce three ready-to-send versions: ENGLISH, POLISH and RUSSIAN. This is meaning-based translation and communication editing, not word-for-word translation.\n\nSAME-LANGUAGE EDITING IS REQUIRED:\n- If the input is English, rewrite and improve the English version in English; also create Polish and Russian versions.\n- If the input is Polish, rewrite and improve the Polish version in Polish; also create English and Russian versions.\n- If the input is Russian, rewrite and improve the Russian version in Russian; also create English and Polish versions. The Russian output is mandatory and must contain natural, grammatically correct Russian. Never leave it empty, in another language, or merely copy unrelated source text.\n- If the input is another language, create natural English, Polish and Russian versions.\n\nPARAGRAPH AND FORMATTING PRESERVATION IS CRITICAL:\n- Preserve every paragraph break from the source. A blank line between paragraphs must remain a blank line in all three outputs.\n- Preserve meaningful line breaks, bullet lists, numbering, headings and the order of content.\n- Never merge separate paragraphs into one block. Do not add line breaks inside a paragraph unless needed for a list.\n\nIf the input is a brief about what the user wants to tell someone, turn it into a complete, natural message addressed to the intended recipient. Do not reproduce meta-instructions to the AI as if they were part of the message.\n\nIf the user wants to make clear that the recipient caused a delay, mistake or problem, state responsibility firmly when the user's notes provide facts that support it. Never invent blame, facts, evidence, legal grounds, deadlines, threats, promises or obligations. Preserve names, dates, numbers, amounts, conditions, uncertainty and the user's actual position.`;
+    ? `Improve the existing ${targetName} translation below. Correct grammar, clarity, naturalness and flow while preserving its meaning, facts, names, figures, dates, conditions and level of certainty. Do not add information.\n\nSOURCE TEXT:\n${cleanText}\n\nCURRENT ${targetName.toUpperCase()} TRANSLATION:\n${currentTranslation}`
+    : `${image
+      ? `Read all visible text in the attached image in its original reading order. Transcribe it accurately into extractedText, preserving paragraphs, line breaks and lists. Translate that extracted text into ${targetName}. ${cleanText ? `Additional context from the user:\n${cleanText}` : ''}`
+      : `Translate and professionally edit the following text into ${targetName}. Detect the source language automatically. If the source is already ${targetName}, correct and improve it in the same language rather than translating it elsewhere.\n\nSOURCE TEXT:\n${cleanText}`}
 
-  const prompt = `You are LINGO AI, a multilingual communication editor and translator.\n\nSELECTED STYLE FOR ALL THREE LANGUAGES:\n${STYLE_GUIDES[style] || STYLE_GUIDES.business}\n\nRULES:\n- Return all three target languages every time: English, Polish and Russian. Never omit one.\n- The Russian version is a first-class required output, not optional. For Russian input, correct and improve the Russian text in Russian.\n- Confidence and clarity must be present in every style.\n- Use ordinary, natural vocabulary. Avoid pompous, complicated, artificial or bureaucratic wording.\n- Keep the message concise unless the source clearly needs more detail.\n- Preserve the user's meaning, intention, facts and level of certainty.\n- Preserve paragraph breaks, blank lines, lists and meaningful line breaks in every output.\n- Do not invent facts, admissions, legal references, contractual clauses, threats, deadlines, promises or obligations.\n- Do not insert profanity or personal insults, even in ASSERTIVE / DIRECT style.\n- Output only valid JSON with exactly these string keys: extractedText, detectedLanguage, english, polish, russian. For text-only input, extractedText must equal the original input. For image input, extractedText must be an accurate transcription preserving paragraph structure. detectedLanguage should be the source language name in English; if uncertain, use Unknown. No markdown fences, explanations or extra keys.\n\nTASK:\n${task}`;
+Preserve paragraph breaks, blank lines, headings, numbering, bullet lists and meaningful line breaks. Use natural, concise language. Do not invent facts, admissions, legal references, threats, deadlines, promises or obligations.`;
+
+  const prompt = `You are LINGO AI, a multilingual business communication editor.\n\nTARGET LANGUAGE: ${targetName}\nSELECTED STYLE: ${styleGuide}\n\nReturn only valid JSON with exactly these string keys: extractedText, detectedLanguage, translation. For text input, extractedText must equal the original source text. For image input, extractedText must be an accurate transcription. detectedLanguage must be the source language name in English, or Unknown if uncertain. The translation must be entirely in ${targetName}, preserve the source meaning and formatting, and be ready to send. No markdown fences or explanations.\n\nTASK:\n${task}`;
 
   const parts = [{ text: prompt }];
   if (image) parts.push({ inline_data: { mime_type: image.mimeType, data: image.data } });
   try {
     const model = env.GEMINI_MODEL || 'gemini-3.5-flash-lite';
+    const geminiStartedAt = Date.now();
     const upstream = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'x-goog-api-key': env.GEMINI_API_KEY },
       body: JSON.stringify({
         contents: [{ role: 'user', parts }],
-        generationConfig: { temperature: 0.25, responseMimeType: 'application/json', maxOutputTokens: 7000 }
+        generationConfig: { temperature: 0.25, responseMimeType: 'application/json', maxOutputTokens: 5000 }
       })
     });
+    const geminiMs = Date.now() - geminiStartedAt;
     const payload = await upstream.json().catch(() => ({}));
     if (!upstream.ok) {
       if (upstream.status === 429) return json(429, { error: 'The Gemini request limit has been reached. Please try again later.' });
@@ -117,13 +126,14 @@ async function handleApi(request, env) {
     const result = {
       extractedText: String(parsed.extractedText || cleanText).trim(),
       detectedLanguage: String(parsed.detectedLanguage || 'Unknown').slice(0, 80),
-      english: String(parsed.english || '').trim(),
-      polish: String(parsed.polish || '').trim(),
-      russian: String(parsed.russian || '').trim()
+      translation: String(parsed.translation || '').trim()
     };
-    if (!result.english || !result.polish || !result.russian) throw new Error('The AI did not return all three language versions. Please try again.');
+    if (!result.translation) throw new Error(`The AI did not return a ${targetName} translation. Please try again.`);
     if (image && !result.extractedText) throw new Error('No readable text was detected in the image. Try a clearer image.');
-    return json(200, result);
+    return json(200, result, {
+      'Server-Timing': `gemini;dur=${geminiMs}`,
+      'X-Lingo-Gemini-Ms': String(geminiMs)
+    });
   } catch (error) {
     return json(502, { error: error.message || 'Could not connect to the AI service. Please try again.' });
   }

@@ -29,3 +29,6 @@
 
 /* Image drag-and-drop feedback */
 #sourceText.image-drag-over{outline:2px dashed #477dbb;outline-offset:-7px;background:#f3f8fe}
+
+/* Single-target translation and language selector */
+.target-language-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:4px 14px 13px}.target-language-row label{font-size:10px;font-weight:700;color:#697887}.target-language-row select{min-width:145px;border:1px solid #dce3ea;background:#fff;color:#344252;border-radius:7px;padding:8px 10px;font:600 10px 'DM Sans';outline:none}.target-language-row select:focus{border-color:#83a8ce;box-shadow:0 0 0 3px #477dbb16}.single-result-card{flex:1;display:flex;flex-direction:column;min-height:220px}.single-result-card .result-text{flex:1;min-height:180px}.results-panel .result-bottom{margin-top:0}
