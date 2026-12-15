@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#292d34" />
+  <meta name="description" content="LINGO AI — multilingual translation and intelligent communication editing in English, Polish and Russian." />
+  <title>LINGO AI — Translator & Communication Assistant</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar">
+      <a class="brand" href="#" aria-label="LINGO AI home">
+        <span class="brand-mark">L<span>.</span></span>
+        <span class="brand-copy"><strong>LINGO</strong><small>AI COMMUNICATION</small></span>
+      </a>
+      <div class="side-label">LINGO AI WORKSPACE</div>
+      <nav class="side-nav" aria-label="Main navigation">
+        <button class="side-item active" data-view="translator" type="button"><span class="side-icon">⇄</span><span>Translator</span><span class="nav-tag public-tag">PUBLIC</span></button>
+        <button class="side-item locked-item" data-view="private" type="button"><span class="side-icon">▦</span><span>Workspace</span><span class="nav-lock">⌑</span></button>
+      </nav>
+      <div class="side-caption">Your workspace includes:</div>
+      <div class="side-subnav">
+        <span>Notes & Templates</span><span>Documents</span><span>Shipment History</span><span>Freight Rate Intelligence</span>
+      </div>
+      <div class="sidebar-bottom">
+        <div class="privacy-card"><span class="privacy-icon">✦</span><div><strong>Your words. Sharper.</strong><p>AI understands the meaning and purpose of your message and helps you express it naturally.</p></div></div>
+        <div class="sidebar-foot">LINGO AI <span>·</span> FREE EDITION</div>
+      </div>
+    </aside>
+
+    <main class="main-area">
+      <header class="topbar">
+        <div><div class="eyebrow">AI WRITING WORKSPACE</div><h1>Translator <span>&</span> Editor</h1></div>
+        <div class="top-right"><span class="free-pill"><i></i> Public Translator</span><button class="login-button" id="openAuth" type="button">Sign in <span>→</span></button></div>
+      </header>
+
+      <section class="intro-row">
+        <div><h2>Say it your way. We will make it clearer.</h2><p>Write in any language — use a finished message, rough notes or simply explain what you want to communicate.</p></div>
+        <div class="language-flow"><span class="lang-chip source-chip">🌐 AUTO DETECT</span><span class="flow-arrow">→</span><span class="lang-chip">🇬🇧 EN</span><span class="lang-chip">🇵🇱 PL</span><span class="lang-chip">🇷🇺 RU</span></div>
+      </section>
+
+      <section class="style-section">
+        <div class="section-heading"><div><span class="eyebrow">CHOOSE YOUR TONE</span><h3>Communication Style</h3></div><span class="confidence-note"><span>✓</span> Confident communication in every style</span></div>
+        <div class="style-grid" role="group" aria-label="Communication style">
+          <button class="style-card selected" data-style="business" type="button"><span class="style-symbol business-symbol">▤</span><span class="style-text"><strong>Business / Professional</strong><small>Calm and professional</small></span><span class="radio-dot"></span></button>
+          <button class="style-card" data-style="assertive" type="button"><span class="style-symbol hard-symbol">↗</span><span class="style-text"><strong>Assertive / Direct</strong><small>Confident and direct</small></span><span class="radio-dot"></span></button>
+          <button class="style-card" data-style="friendly" type="button"><span class="style-symbol friendly-symbol">☺</span><span class="style-text"><strong>Friendly / Natural</strong><small>Warm and natural</small></span><span class="radio-dot"></span></button>
+          <button class="style-card" data-style="formal" type="button"><span class="style-symbol formal-symbol">§</span><span class="style-text"><strong>Formal / Legal</strong><small>Formal and legally careful</small></span><span class="radio-dot"></span></button>
+        </div>
+      </section>
+
+      <section class="workspace">
+        <div class="panel input-panel">
+          <div class="panel-head"><div><span class="panel-kicker">01 / INPUT</span><h3>Text or Idea</h3></div><span class="detect-badge"><i></i> Automatic language detection</span></div>
+          <textarea id="sourceText" maxlength="12000" placeholder="Write what you want to communicate — even as rough notes or a draft...&#10;&#10;Any language is supported. If you write in English, Polish or Russian, AI will improve the original and prepare the other two versions."></textarea>
+          <div class="image-input-tools">
+            <label class="image-upload-button" for="imageInput">▧ <span>Translate text from an image</span></label>
+            <input id="imageInput" type="file" accept="image/jpeg,image/png,image/webp,image/gif" hidden>
+            <span class="image-upload-note">JPG, PNG, WEBP or GIF · Up to 4 MB</span>
+            <div class="image-preview" id="imagePreview" hidden><img id="imagePreviewImg" alt="Selected image preview"><span id="imageFileName"></span><button class="remove-image-button" id="removeImage" type="button" aria-label="Remove image">×</button></div>
+          </div>
+          <div class="panel-foot"><span id="charCount">0 characters</span><div class="input-actions"><button class="text-action" id="copySource" type="button" title="Copy source text">▢ <span>Copy</span></button><button class="text-action clear-action" id="clearSource" type="button">Clear</button></div></div>
+        </div>
+        <div class="center-action"><div class="sparkle">✦</div><button id="translateBtn" class="translate-button" type="button"><span class="button-icon">✧</span><span>Translate & Improve</span><span class="button-arrow">→</span></button><p>Three ready-to-use versions<br>while preserving your meaning</p></div>
+        <div class="panel results-panel">
+          <div class="panel-head"><div><span class="panel-kicker">02 / RESULTS</span><h3>Results</h3></div><span class="result-status" id="resultStatus">Waiting for input</span></div>
+          <div class="result-card">
+            <div class="result-title"><div class="language-title"><span class="flag">🇬🇧</span><div><strong>English</strong><small>Natural English</small></div></div><button class="copy-button" data-copy="english" type="button" disabled>▢ Copy</button></div>
+            <div class="result-text placeholder" id="englishResult">Your improved English version will appear here...</div>
+          </div>
+          <div class="result-card">
+            <div class="result-title"><div class="language-title"><span class="flag">🇵🇱</span><div><strong>Polish</strong><small>Natural Polish</small></div></div><button class="copy-button" data-copy="polish" type="button" disabled>▢ Copy</button></div>
+            <div class="result-text placeholder" id="polishResult">Your improved Polish version will appear here...</div>
+          </div>
+          <div class="result-card">
+            <div class="result-title"><div class="language-title"><span class="flag">🇷🇺</span><div><strong>Russian</strong><small>Clear, natural Russian</small></div></div><button class="copy-button" data-copy="russian" type="button" disabled>▢ Copy</button></div>
+            <div class="result-text placeholder" id="russianResult">Your improved Russian version will appear here...</div>
+          </div>
+          <div class="result-bottom"><span id="resultHint">Choose a style and enter your text</span><button id="improveBtn" class="improve-button" type="button" disabled>✦ Improve Results</button></div>
+        </div>
+      </section>
+      <footer class="page-footer"><span>LINGO AI <b>·</b> Clear words. Strong communication.</span><span>No translation history · Your selected style is saved automatically</span></footer>
+    </main>
+  </div>
+
+  <main class="private-view" id="privateView" hidden>
+    <header class="private-topbar"><a class="brand private-brand" href="#translator"><span class="brand-mark">L<span>.</span></span><span class="brand-copy"><strong>LINGO</strong><small>PRIVATE WORKSPACE</small></span></a><button class="back-button" id="backToTranslator" type="button">← Back to Translator</button></header>
+    <section class="private-content" id="privateContent">
+      <div class="private-eyebrow">PERSONAL WORKSPACE</div>
+      <h1>Workspace</h1>
+      <p class="private-lead">Your work tools, documents and shipment history live here. Access is restricted to authorised users.</p>
+      <div class="private-grid" id="moduleGrid">
+        <button class="private-module module-button" id="openLogistics" type="button"><span class="module-icon">✎</span><span class="module-copy"><h2>Logistics Assistant</h2><p>Personal notes, message templates and work documents.</p></span><span class="module-status">Open →</span></button>
+        <article class="private-module"><span class="module-icon">↗</span><div class="module-copy"><h2>Freight Rate Intelligence</h2><p>Completed shipment history and intelligent freight rate analysis.</p></div><span class="module-status">Coming soon</span></article>
+        <article class="private-module"><span class="module-icon">✉</span><div class="module-copy"><h2>SpamEX</h2><p>B2P freight offer workflow and email productivity tools.</p></div><span class="module-status">In development</span></article>
+      </div>
+      <div class="auth-state" id="authState">Checking authentication…</div>
+      <button class="logout-button" id="logoutButton" type="button" hidden>Sign out</button>
+    </section>
+    <section class="module-screen" id="logisticsScreen" hidden>
+      <div class="module-screen-top"><button class="back-button" id="backToWorkspace" type="button">← Workspace</button><span class="private-eyebrow">LOGISTICS ASSISTANT</span></div>
+      <div class="module-heading"><div><h1>Logistics Assistant</h1><p>Your personal notes and ready-to-use work templates.</p></div><button class="primary-action" id="newNoteButton" type="button">＋ New Entry</button></div>
+      <div class="notes-toolbar">
+        <div class="note-tabs" role="group" aria-label="Entry type"><button class="note-tab active" data-kind="all" type="button">All</button><button class="note-tab" data-kind="note" type="button">Notes</button><button class="note-tab" data-kind="template" type="button">Templates</button></div>
+        <input id="notesSearch" class="notes-search" type="search" placeholder="Search titles and content…" aria-label="Search notes">
+      </div>
+      <form class="note-editor" id="noteForm" hidden>
+        <div class="note-editor-heading"><h2 id="noteEditorTitle">New Entry</h2><button class="icon-close" id="cancelNote" type="button" aria-label="Close">×</button></div>
+        <div class="note-fields-row">
+          <label>Entry Type<select id="noteKind"><option value="note">Note</option><option value="template">Message Template</option></select></label>
+          <label>Category<input id="noteCategory" maxlength="60" placeholder="e.g. Clients, Carriers, Claims"></label>
+        </div>
+        <label>Title<input id="noteTitle" maxlength="160" placeholder="Short title" required></label>
+        <label>Content<textarea id="noteBody" rows="7" maxlength="20000" placeholder="Write a note or message template…" required></textarea></label>
+        <div class="note-editor-actions"><button class="secondary-action" id="deleteNoteButton" type="button" hidden>Delete</button><span class="editor-spacer"></span><button class="secondary-action" id="cancelNoteBottom" type="button">Cancel</button><button class="primary-action" id="saveNoteButton" type="submit">Save</button></div>
+      </form>
+      <div class="notes-state" id="notesState">Loading entries…</div>
+      <div class="notes-list" id="notesList"></div>
+      <div class="documents-teaser"><div><strong>Documents</strong><p>Private storage for PDF, Word, Excel and document images will be added in a later update.</p></div><span>Coming soon</span></div>
+    </section>
+  </main>
+
+  <section class="auth-overlay" id="authOverlay" hidden aria-modal="true" role="dialog" aria-labelledby="authTitle">
+    <div class="auth-dialog">
+      <button class="auth-close" id="closeAuth" type="button" aria-label="Close">×</button>
+      <div class="auth-mark">L<span>.</span></div>
+      <div class="private-eyebrow">PRIVATE WORKSPACE</div>
+      <h2 id="authTitle">Sign in to LINGO AI</h2>
+      <p>The private workspace is available to authorised users only.</p>
+      <form id="loginForm">
+        <label for="loginEmail">Email address</label>
+        <input id="loginEmail" type="email" autocomplete="username" placeholder="name@example.com" required>
+        <label for="loginPassword">Password</label>
+        <input id="loginPassword" type="password" autocomplete="current-password" placeholder="Your password" required>
+        <button class="auth-submit" type="submit">Sign in <span>→</span></button>
+      </form>
+      <div class="auth-message" id="authMessage" role="status">Public registration is disabled. Accounts are created by the workspace owner through Supabase.</div>
+    </div>
+  </section>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  <script src="/app.js"></script>
+  <script type="module" src="/auth.js"></script>
+</body>
+</html>
