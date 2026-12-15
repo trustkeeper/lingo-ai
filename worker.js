@@ -1,5 +1,6 @@
 const MAX_TEXT_CHARS = 12000;
 const MAX_IMAGE_BYTES = 4 * 1024 * 1024;
+const MAX_PDF_BYTES = 8 * 1024 * 1024;
 const MAX_REQUESTS_PER_MINUTE_PER_INSTANCE = 12;
 const requestWindows = new Map();
 
@@ -45,6 +46,14 @@ function parseImageDataUrl(value) {
   return { mimeType: match[1], data: match[2] };
 }
 
+function parsePdfDataUrl(value) {
+  if (!value) throw new Error('Choose a PDF document first.');
+  const match = /^data:application\/pdf;base64,([A-Za-z0-9+/=]+)$/.exec(value);
+  if (!match) throw new Error('Unsupported document. Please upload a PDF file.');
+  if (Math.floor(match[1].length * 0.75) > MAX_PDF_BYTES) throw new Error('The PDF is too large. Maximum file size is 8 MB.');
+  return { mimeType: 'application/pdf', data: match[1] };
+}
+
 function extractJson(value) {
   const cleaned = String(value || '').replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '').trim();
   try { return JSON.parse(cleaned); } catch {}
@@ -54,6 +63,55 @@ function extractJson(value) {
   throw new Error('The AI returned an unreadable response. Please try again.');
 }
 
+async function handleVerifyTranslation(request, env) {
+  if (request.method !== 'POST') return json(405, { error: 'Method not allowed.' });
+  if (!env.GEMINI_API_KEY) return json(503, { error: 'AI service is not configured.' });
+  let body; try { body = await request.json(); } catch { return json(400, { error: 'Invalid request body.' }); }
+  const source = String(body.source || '').slice(0, MAX_TEXT_CHARS);
+  const translation = String(body.translation || '').slice(0, MAX_TEXT_CHARS);
+  if (!source.trim() || !translation.trim()) return json(400, { error: 'Both the source and translation are required.' });
+  const prompt = `Compare the source text and its translation as a careful logistics document reviewer. Check only factual data preservation: amounts and currencies, dates and deadlines, weights and quantities, addresses and locations, company/person names, reference numbers, vehicle/registration details, phone numbers, email addresses, IBANs, payment periods, loading/unloading times and document requirements. Do not rewrite either text. Do not assume two differently formatted values are different if clearly equivalent. Return JSON only: {"status":"ok" or "review","findings":["short specific finding"],"checked":"brief summary"}. If you cannot confidently verify an item, say so in findings. Never claim a full legal or accounting audit.\n\nSOURCE:\n${source}\n\nTRANSLATION:\n${translation}`;
+  try {
+    const model = env.GEMINI_MODEL || 'gemini-3.5-flash-lite'; const started=Date.now();
+    const upstream=await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':env.GEMINI_API_KEY},body:JSON.stringify({contents:[{role:'user',parts:[{text:prompt}]}],generationConfig:{temperature:0.1,responseMimeType:'application/json',maxOutputTokens:1200}})});
+    const geminiMs=Date.now()-started; const payload=await upstream.json().catch(()=>({}));
+    if(!upstream.ok){if(upstream.status===429)return json(429,{error:'Gemini is temporarily busy. Please retry shortly.'});return json(502,{error:(payload?.error?.message||'The verification service returned an error.').slice(0,220)});}
+    const raw=payload?.candidates?.[0]?.content?.parts?.map(x=>x.text||'').join('')||''; const parsed=extractJson(raw);
+    return json(200,{status:parsed.status==='ok'?'ok':'review',findings:Array.isArray(parsed.findings)?parsed.findings.map(x=>String(x).slice(0,300)).slice(0,12):[],checked:String(parsed.checked||'Key details compared.'),geminiMs},{'X-Lingo-Gemini-Ms':String(geminiMs)});
+  }catch(error){return json(502,{error:error.message||'Could not verify the translation.'});}
+}
+
+async function handleDocumentQA(request, env) {
+  if (request.method !== 'POST') return json(405, { error: 'Method not allowed.' });
+  if (!env.GEMINI_API_KEY) return json(503, { error: 'AI service is not configured.' });
+  const ip = request.headers.get('CF-Connecting-IP') || 'unknown';
+  if (isRateLimited(ip)) return json(429, { error: 'Too many requests. Please wait a moment and try again.' });
+  const contentLength = Number(request.headers.get('Content-Length') || 0);
+  if (contentLength > 11 * 1024 * 1024) return json(413, { error: 'The PDF request is too large. Maximum PDF size is 8 MB.' });
+  let body; try { body = await request.json(); } catch { return json(400, { error: 'Invalid request body.' }); }
+  let pdf; try { pdf = parsePdfDataUrl(body.pdfDataUrl); } catch (error) { return json(400, { error: error.message }); }
+  const question = String(body.question || '').trim().slice(0, 1200);
+  const answerLanguage = ({english:'English',polish:'Polish',russian:'Russian',french:'French',italian:'Italian'})[body.targetLanguage] || 'English';
+  if (!question) return json(400, { error: 'Enter a question about the PDF.' });
+  const prompt = `You are LINGO AI, a careful transport-document analyst. Read the attached PDF and answer the user's question using ONLY information explicitly present in the document.\n\nRules:\n- Do not guess, infer contractual obligations beyond the text, or invent missing details.\n- If a requested detail is absent or unclear, say: "Not specified in the document."\n- Quote exact amounts, currencies, dates, time windows, payment periods and document names accurately.\n- Distinguish loading and unloading requirements.\n- For payment terms, state the trigger (for example invoice receipt, delivery or POD) only if the document says so.\n- For original documents, state whether originals are required, which documents, recipient/address and deadline only when specified.\n- Include relevant page numbers or section headings if visible.\n- Answer in clear ${answerLanguage}. Use concise headings and bullet points. End with a short list of items that should be manually confirmed if the document is ambiguous.\n\nUSER QUESTION:\n${question}`;
+  try {
+    const model = env.GEMINI_MODEL || 'gemini-3.5-flash-lite';
+    const started = Date.now();
+    const upstream = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': env.GEMINI_API_KEY },
+      body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: prompt }, { inline_data: { mime_type: pdf.mimeType, data: pdf.data } }] }], generationConfig: { temperature: 0.1, maxOutputTokens: 3500 } })
+    });
+    const geminiMs = Date.now() - started; const payload = await upstream.json().catch(() => ({}));
+    if (!upstream.ok) {
+      if (upstream.status === 429) return json(429, { error: 'Gemini is temporarily busy or its request quota has been reached. Please retry shortly.' });
+      return json(502, { error: (payload?.error?.message || 'The document analysis service returned an error.').slice(0, 240) });
+    }
+    const answer = payload?.candidates?.[0]?.content?.parts?.map(part => part.text || '').join('').trim() || '';
+    if (!answer) return json(502, { error: 'No readable answer was returned. Try a text-based PDF or a smaller document.' });
+    return json(200, { answer, geminiMs }, { 'X-Lingo-Gemini-Ms': String(geminiMs), 'Server-Timing': `gemini;dur=${geminiMs}` });
+  } catch (error) { return json(502, { error: error.message || 'Could not analyze the PDF. Please try again.' }); }
+}
+
 async function handleApi(request, env) {
   const url = new URL(request.url);
   if (url.pathname === '/api/auth-config' && request.method === 'GET') {
@@ -61,6 +119,8 @@ async function handleApi(request, env) {
     const supabaseAnonKey = env.SUPABASE_ANON_KEY || '';
     return json(200, { configured: Boolean(supabaseUrl && supabaseAnonKey), supabaseUrl, supabaseAnonKey });
   }
+  if (url.pathname === '/api/document-qa') return handleDocumentQA(request, env);
+  if (url.pathname === '/api/verify-translation') return handleVerifyTranslation(request, env);
   if (url.pathname !== '/api/translate') return json(404, { error: 'API route not found.' });
   if (request.method !== 'POST') return json(405, { error: 'Method not allowed.' });
   if (!env.GEMINI_API_KEY) return json(503, { error: 'AI service is not configured. Add GEMINI_API_KEY to the Cloudflare Worker secrets.' });
@@ -82,8 +142,8 @@ async function handleApi(request, env) {
   if (cleanText.length > MAX_TEXT_CHARS) return json(413, { error: `Text is too long. Maximum length is ${MAX_TEXT_CHARS.toLocaleString('en-US')} characters.` });
   if (image && action === 'improve') return json(400, { error: 'Please translate the image first, then improve the generated versions.' });
 
-  const targetLanguage = ['english', 'polish', 'russian'].includes(body.targetLanguage) ? body.targetLanguage : 'polish';
-  const targetNames = { english: 'English', polish: 'Polish', russian: 'Russian' };
+  const targetLanguage = ['english', 'polish', 'russian', 'french', 'italian'].includes(body.targetLanguage) ? body.targetLanguage : 'polish';
+  const targetNames = { english: 'English', polish: 'Polish', russian: 'Russian', french: 'French', italian: 'Italian' };
   const targetName = targetNames[targetLanguage];
   const currentTranslation = String(body.currentTranslation || '').slice(0, MAX_TEXT_CHARS);
   if (action === 'improve' && !currentTranslation.trim()) {

@@ -41,7 +41,7 @@
 
       <section class="intro-row">
         <div><h2>Say it your way. We will make it clearer.</h2><p>Write in any language — use a finished message, rough notes or simply explain what you want to communicate.</p></div>
-        <div class="language-flow"><span class="lang-chip source-chip">🌐 AUTO DETECT</span><span class="flow-arrow">→</span><span class="lang-chip">🇬🇧 EN</span><span class="lang-chip">🇵🇱 PL</span><span class="lang-chip">🇷🇺 RU</span></div>
+        <div class="language-flow"><span class="lang-chip source-chip">🌐 AUTO DETECT</span><span class="flow-arrow">→</span><span class="lang-chip">🇬🇧 EN</span><span class="lang-chip">🇵🇱 PL</span><span class="lang-chip">🇷🇺 RU</span><span class="lang-chip">🇫🇷 FR</span><span class="lang-chip">🇮🇹 IT</span></div>
       </section>
 
       <section class="style-section">
@@ -75,16 +75,29 @@
               <option value="english">🇬🇧 English</option>
               <option value="polish" selected>🇵🇱 Polish</option>
               <option value="russian">🇷🇺 Russian</option>
+              <option value="french">🇫🇷 French</option>
+              <option value="italian">🇮🇹 Italian</option>
             </select>
           </div>
           <div class="result-card single-result-card">
             <div class="result-title"><div class="language-title"><span class="flag" id="targetLanguageFlag">🇵🇱</span><div><strong id="targetLanguageName">Polish</strong><small>Ready-to-use translation</small></div></div><button class="copy-button" id="copyTranslation" type="button" disabled>▢ Copy</button></div>
             <div class="result-text placeholder" id="translationResult">Your translation will appear here...</div>
+            <div class="editor-tools"><button class="text-action" id="editResult" type="button">Edit result</button><button class="text-action" id="saveEdit" type="button" hidden>Save edit</button><button class="text-action" id="cancelEdit" type="button" hidden>Cancel</button><button class="text-action" id="checkNumbers" type="button" disabled>Check key data</button></div>
+            <div class="quality-report" id="qualityReport" hidden></div>
           </div>
-          <div class="result-bottom"><span id="resultHint">Choose a target language and enter your text</span><button id="improveBtn" class="improve-button" type="button" disabled>✦ Improve Translation</button></div>
+          <div class="result-bottom"><span id="resultHint">Choose a target language and enter your text</span><div class="result-actions"><button id="historyToggle" class="text-action" type="button">History</button><button id="improveBtn" class="improve-button" type="button" disabled>✦ Improve Translation</button></div></div>
+          <section class="history-panel" id="historyPanel" hidden><div class="history-head"><strong>Recent translations</strong><button class="text-action" id="clearHistory" type="button">Clear history</button></div><div id="historyList"></div></section>
         </div>
       </section>
-      <footer class="page-footer"><span>LINGO AI <b>·</b> Clear words. Strong communication.</span><span>No translation history · Your selected style is saved automatically</span></footer>
+      <section class="document-qa panel">
+        <div class="panel-head"><div><span class="panel-kicker">03 / DOCUMENT REVIEW</span><h3>Ask a question about a PDF</h3></div><span class="detect-badge">AI document analysis</span></div>
+        <p class="qa-description">Upload a transport order, rate confirmation or contract and ask about payment terms, loading requirements, original documents, deadlines or penalties.</p>
+        <div class="qa-controls"><label class="image-upload-button" for="pdfInput">▤ <span>Choose PDF</span></label><input id="pdfInput" type="file" accept="application/pdf,.pdf" hidden><span id="pdfName" class="image-upload-note">PDF up to 8 MB</span></div>
+        <textarea id="pdfQuestion" class="qa-question" maxlength="1200" placeholder="Example: How many days are allowed for payment? Must original documents be sent by post? What is the loading time window?"></textarea>
+        <div class="qa-actions"><button id="askPdf" class="translate-button" type="button"><span class="button-icon">✧</span><span>Ask about this document</span><span class="button-arrow">→</span></button><span id="qaStatus" class="result-status">No document selected</span></div>
+        <div id="qaAnswer" class="qa-answer" hidden></div>
+      </section>
+      <footer class="page-footer"><span>LINGO AI <b>·</b> Clear words. Strong communication.</span><span>History is stored locally on this device · Your selected style is saved automatically</span></footer>
     </main>
   </div>
 
