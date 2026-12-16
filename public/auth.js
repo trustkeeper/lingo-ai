@@ -631,11 +631,23 @@ async function analyzeSpamEX() {
   state.textContent = 'AI is identifying individual freight offers and matching routes…';
 
   try {
+    const { data: { session }, error: sessionError } =
+      await supabase.auth.getSession();
+
+    if (sessionError) throw sessionError;
+
+    if (!session?.access_token) {
+      throw new Error('Your session has expired. Please sign in again.');
+    }
+
+    currentSession = session;
+
     const response = await fetch('/api/spamex-analyze', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        Accept: 'application/json'
+        Accept: 'application/json',
+        'Authorization': `Bearer ${session.access_token}`
       },
       body: JSON.stringify({
         text: rawInput,
