@@ -1,3 +1,4 @@
+
 <!doctype html>
 <html lang="en">
 <head>
@@ -119,52 +120,153 @@
       </section>
       <footer class="page-footer"><span>LINGO AI <b>·</b> Clear words. Strong communication.</span><span>History is stored locally on this device · Your selected style is saved automatically</span></footer>
     </main>
+
     <main class="private-view" id="privateView" hidden>
-    <section class="private-content" id="privateContent">
-      <div class="private-eyebrow">PERSONAL WORKSPACE</div>
-      <h1>Workspace</h1>
-      <p class="private-lead">Your work tools, documents and shipment history live here. Access is restricted to authorised users.</p>
-      <div class="private-grid" id="moduleGrid">
-        <button class="private-module module-button" id="openSpamEX" type="button"><span class="module-icon">✉</span><span class="module-copy"><h2>SpamEX</h2><p>Freight offer review, duplicate detection and communication workflow.</p></span><span class="module-status">Open →</span></button>
-        <button class="private-module module-button" id="openLogistics" type="button"><span class="module-icon">✎</span><span class="module-copy"><h2>Assistant</h2><p>Personal notes, message templates and work documents.</p></span><span class="module-status">Open →</span></button>
-        <article class="private-module"><span class="module-icon">↗</span><div class="module-copy"><h2>Rate Analysis</h2><p>Completed shipment history and intelligent freight rate analysis.</p></div><span class="module-status">Coming soon</span></article>
-      </div>
-      <div class="auth-state" id="authState">Checking authentication…</div>
-      <button class="logout-button" id="logoutButton" type="button" hidden>Sign out</button>
-    </section>
-    <section class="module-screen" id="spamExScreen" hidden>
-      <div class="module-screen-top"><button class="back-button" id="backFromSpamEX" type="button">← Workspace</button><span class="private-eyebrow">B2P OFFER CONTROL</span></div>
-      <div class="module-heading"><div><h1>SpamEX</h1><p>Collect, review and de-duplicate freight offers before taking action.</p></div><span class="module-status">Manual review mode</span></div>
-      <div class="spamex-notice"><strong>Safe workflow</strong><span>Paste offers you are authorised to access. SpamEX does not scrape B2P or send messages automatically.</span></div>
-      <form class="spamex-entry" id="spamExForm">
-        <label for="spamExSource">Source / customer (optional)</label><input id="spamExSource" maxlength="120" placeholder="e.g. B2P offer / customer name">
-        <label for="spamExText">Freight offer text</label><textarea id="spamExText" rows="6" maxlength="12000" placeholder="Paste the offer details here — route, dates, cargo, weight, rate, contact details…" required></textarea>
-        <div class="spamex-entry-foot"><span>Duplicate detection checks normalised offer text within your account.</span><button class="primary-action" id="addSpamExOffer" type="submit">＋ Add to review</button></div>
-      </form>
-      <div class="spamex-toolbar"><div class="spamex-tabs" role="group" aria-label="Offer status"><button class="note-tab active" data-spam-filter="all" type="button">All</button><button class="note-tab" data-spam-filter="new" type="button">New</button><button class="note-tab" data-spam-filter="reviewed" type="button">Reviewed</button><button class="note-tab" data-spam-filter="blacklist" type="button">Blacklist</button></div><input id="spamExSearch" class="notes-search" type="search" placeholder="Search offers…" aria-label="Search offers"></div>
-      <div class="notes-state" id="spamExState">Loading offers…</div><div class="spamex-list" id="spamExList"></div>
-    </section>
-    <section class="module-screen" id="logisticsScreen" hidden>
-      <div class="module-screen-top"><button class="back-button" id="backToWorkspace" type="button">← Workspace</button><span class="private-eyebrow">ASSISTANT</span></div>
-      <div class="module-heading"><div><h1>Assistant</h1><p>Your personal notes and ready-to-use work templates.</p></div><button class="primary-action" id="newNoteButton" type="button">＋ New Entry</button></div>
-      <div class="notes-toolbar">
-        <div class="note-tabs" role="group" aria-label="Entry type"><button class="note-tab active" data-kind="all" type="button">All</button><button class="note-tab" data-kind="note" type="button">Notes</button><button class="note-tab" data-kind="template" type="button">Templates</button></div>
-        <input id="notesSearch" class="notes-search" type="search" placeholder="Search titles and content…" aria-label="Search notes">
-      </div>
-      <form class="note-editor" id="noteForm" hidden>
-        <div class="note-editor-heading"><h2 id="noteEditorTitle">New Entry</h2><div class="editor-heading-actions"><span id="noteSaveStatus" class="save-status" aria-live="polite">Not saved</span><button class="icon-close" id="cancelNote" type="button" aria-label="Close">×</button></div></div>
-        <div class="note-fields-row">
-          <label>Entry Type<select id="noteKind"><option value="note">Note</option><option value="template">Message Template</option></select></label>
-          <label>Category<input id="noteCategory" maxlength="60" placeholder="e.g. Clients, Carriers, Claims"></label>
+      <section class="private-content" id="privateContent">
+        <div class="private-eyebrow">PERSONAL WORKSPACE</div>
+        <h1>Workspace</h1>
+        <p class="private-lead">Your work tools, documents and shipment history live here. Access is restricted to authorised users.</p>
+        <div class="private-grid" id="moduleGrid">
+          <button class="private-module module-button" id="openSpamEX" type="button"><span class="module-icon">✉</span><span class="module-copy"><h2>SpamEX</h2><p>Freight offer review, duplicate detection and communication workflow.</p></span><span class="module-status">Open →</span></button>
+          <button class="private-module module-button" id="openLogistics" type="button"><span class="module-icon">✎</span><span class="module-copy"><h2>Assistant</h2><p>Personal notes, message templates and work documents.</p></span><span class="module-status">Open →</span></button>
+          <article class="private-module"><span class="module-icon">↗</span><div class="module-copy"><h2>Rate Analysis</h2><p>Completed shipment history and intelligent freight rate analysis.</p></div><span class="module-status">Coming soon</span></article>
         </div>
-        <label>Title<input id="noteTitle" maxlength="160" placeholder="Short title" required></label>
-        <label>Content<textarea id="noteBody" rows="7" maxlength="20000" placeholder="Write a note or message template…" required></textarea></label>
-        <div class="note-editor-actions"><button class="secondary-action" id="deleteNoteButton" type="button" hidden>Delete</button><span class="editor-spacer"></span><button class="secondary-action" id="cancelNoteBottom" type="button">Cancel</button><button class="primary-action" id="saveNoteButton" type="submit">Save</button></div>
-      </form>
-      <div class="notes-state" id="notesState">Loading entries…</div>
-      <div class="notes-list" id="notesList"></div>
-      <div class="documents-teaser"><div><strong>Documents</strong><p>Private storage for PDF, Word, Excel and document images will be added in a later update.</p></div><span>Coming soon</span></div>
-    </section>
+        <div class="auth-state" id="authState">Checking authentication…</div>
+        <button class="logout-button" id="logoutButton" type="button" hidden>Sign out</button>
+      </section>
+
+      <section class="module-screen" id="spamExScreen" hidden>
+        <div class="module-screen-top">
+          <button class="back-button" id="backFromSpamEX" type="button">← Workspace</button>
+          <span class="private-eyebrow">FREIGHT INTELLIGENCE</span>
+        </div>
+
+        <div class="module-heading">
+          <div>
+            <h1>SpamEX</h1>
+            <p>AI-powered freight offer analysis and route matching.</p>
+          </div>
+          <span class="module-status">Manual import mode</span>
+        </div>
+
+        <div class="spamex-notice">
+          <strong>Safe workflow</strong>
+          <span>Paste offers you are authorised to access. SpamEX does not scrape B2P or send messages automatically.</span>
+        </div>
+
+        <section class="spamex-profiles">
+          <div class="spamex-section-head">
+            <div>
+              <span class="panel-kicker">01 / ROUTE PROFILES</span>
+              <h2>Saved search profiles</h2>
+            </div>
+            <span id="spamExSelectedCount">9 selected</span>
+          </div>
+
+          <div class="spamex-profile-grid">
+            <label><input type="checkbox" data-route="paryz-powrot" checked><span>paryż na powrót</span></label>
+            <label><input type="checkbox" data-route="paris-dol" checked><span>paris → doł (+200)</span></label>
+            <label><input type="checkbox" data-route="comeback" checked><span>comeback (+49)</span></label>
+            <label><input type="checkbox" data-route="fr-benelux-es" checked><span>fr góra + benelux → es (+114)</span></label>
+            <label><input type="checkbox" data-route="fr62-kabo" checked><span>fr62area → KABO (+200)</span></label>
+            <label><input type="checkbox" data-route="dol-gora" checked><span>DOL → GORA (+113)</span></label>
+            <label><input type="checkbox" data-route="fr-europe" checked><span>FR → EUROPE</span></label>
+            <label><input type="checkbox" data-route="fr62-europe" checked><span>FR62area → EUROPE (+179)</span></label>
+            <label><input type="checkbox" data-route="fr-it" checked><span>FR → IT (+200)</span></label>
+          </div>
+        </section>
+
+        <section class="spamex-import">
+          <div class="spamex-section-head">
+            <div>
+              <span class="panel-kicker">02 / BULK IMPORT</span>
+              <h2>Import freight offers</h2>
+            </div>
+            <span class="detect-badge">Multiple offers supported</span>
+          </div>
+
+          <p class="qa-description">Paste copied freight offers from B2P. AI will split the text into individual offers and extract routes, dates, cargo, weight, rates and contact details when available.</p>
+
+          <textarea id="spamExBulkText" rows="12" maxlength="50000" placeholder="Paste multiple freight offers here...&#10;&#10;You can paste a whole block of copied offers. SpamEX will analyse them together."></textarea>
+
+          <div class="spamex-import-foot">
+            <span id="spamExBulkCount">0 characters</span>
+            <button class="primary-action" id="spamExAnalyze" type="button">✦ Analyze offers</button>
+          </div>
+          <div id="spamExAnalysisState" class="notes-state" hidden></div>
+        </section>
+
+        <section class="spamex-results">
+          <div class="spamex-section-head">
+            <div>
+              <span class="panel-kicker">03 / OFFER INTELLIGENCE</span>
+              <h2>Analysis results</h2>
+            </div>
+          </div>
+
+          <div class="spamex-stats">
+            <div><strong id="spamExTotal">0</strong><span>Total offers</span></div>
+            <div><strong id="spamExMatched">0</strong><span>Route matches</span></div>
+            <div><strong id="spamExDuplicates">0</strong><span>Duplicates</span></div>
+            <div><strong id="spamExReviewed">0</strong><span>Reviewed</span></div>
+          </div>
+
+          <div class="spamex-toolbar">
+            <div class="spamex-tabs" role="group" aria-label="Offer status">
+              <button class="note-tab active" data-spam-filter="all" type="button">All</button>
+              <button class="note-tab" data-spam-filter="new" type="button">New</button>
+              <button class="note-tab" data-spam-filter="reviewed" type="button">Reviewed</button>
+              <button class="note-tab" data-spam-filter="blacklist" type="button">Blacklist</button>
+            </div>
+            <input id="spamExSearch" class="notes-search" type="search" placeholder="Search offers..." aria-label="Search offers">
+          </div>
+
+          <div class="notes-state" id="spamExState">Import offers to begin analysis.</div>
+          <div class="spamex-list" id="spamExList"></div>
+        </section>
+
+        <section class="spamex-templates">
+          <div class="spamex-section-head">
+            <div>
+              <span class="panel-kicker">04 / COMMUNICATION</span>
+              <h2>Message templates</h2>
+            </div>
+          </div>
+          <div id="spamExTemplates">
+            <p>Freight offer, Truck availability, Regarding your offer, Transport cooperation and Custom route offer templates will be configured here.</p>
+          </div>
+        </section>
+
+        <!-- Compatibility fields for the currently deployed SpamEX script.
+             These will be replaced by the new bulk-import logic in auth.js. -->
+        <form id="spamExForm" hidden>
+          <input id="spamExSource" value="B2P Bulk Import">
+          <textarea id="spamExText"></textarea>
+          <button id="addSpamExOffer" type="submit">Add</button>
+        </form>
+      </section>
+
+      <section class="module-screen" id="logisticsScreen" hidden>
+        <div class="module-screen-top"><button class="back-button" id="backToWorkspace" type="button">← Workspace</button><span class="private-eyebrow">ASSISTANT</span></div>
+        <div class="module-heading"><div><h1>Assistant</h1><p>Your personal notes and ready-to-use work templates.</p></div><button class="primary-action" id="newNoteButton" type="button">＋ New Entry</button></div>
+        <div class="notes-toolbar">
+          <div class="note-tabs" role="group" aria-label="Entry type"><button class="note-tab active" data-kind="all" type="button">All</button><button class="note-tab" data-kind="note" type="button">Notes</button><button class="note-tab" data-kind="template" type="button">Templates</button></div>
+          <input id="notesSearch" class="notes-search" type="search" placeholder="Search titles and content…" aria-label="Search notes">
+        </div>
+        <form class="note-editor" id="noteForm" hidden>
+          <div class="note-editor-heading"><h2 id="noteEditorTitle">New Entry</h2><div class="editor-heading-actions"><span id="noteSaveStatus" class="save-status" aria-live="polite">Not saved</span><button class="icon-close" id="cancelNote" type="button" aria-label="Close">×</button></div></div>
+          <div class="note-fields-row">
+            <label>Entry Type<select id="noteKind"><option value="note">Note</option><option value="template">Message Template</option></select></label>
+            <label>Category<input id="noteCategory" maxlength="60" placeholder="e.g. Clients, Carriers, Claims"></label>
+          </div>
+          <label>Title<input id="noteTitle" maxlength="160" placeholder="Short title" required></label>
+          <label>Content<textarea id="noteBody" rows="7" maxlength="20000" placeholder="Write a note or message template…" required></textarea></label>
+          <div class="note-editor-actions"><button class="secondary-action" id="deleteNoteButton" type="button" hidden>Delete</button><span class="editor-spacer"></span><button class="secondary-action" id="cancelNoteBottom" type="button">Cancel</button><button class="primary-action" id="saveNoteButton" type="submit">Save</button></div>
+        </form>
+        <div class="notes-state" id="notesState">Loading entries…</div>
+        <div class="notes-list" id="notesList"></div>
+        <div class="documents-teaser"><div><strong>Documents</strong><p>Private storage for PDF, Word, Excel and document images will be added in a later update.</p></div><span>Coming soon</span></div>
+      </section>
     </main>
   </div>
 
