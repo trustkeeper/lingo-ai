@@ -106,3 +106,16 @@
   .qa-actions .translate-button{width:100%}
   .compare-pdf-button{flex:1}
 }
+
+/* Compact language picker: flags appear only inside the opened menu. */
+.language-picker{position:relative;min-width:145px}
+.language-picker-trigger{width:100%;display:flex;align-items:center;justify-content:space-between;gap:12px;border:1px solid #dce3ea;background:#fff;color:#344252;border-radius:7px;padding:8px 10px;font:600 10px 'DM Sans';cursor:pointer}
+.language-picker-trigger:hover,.language-picker-trigger[aria-expanded="true"]{border-color:#83a8ce;box-shadow:0 0 0 3px #477dbb16}
+.picker-chevron{font-size:14px;color:#8794a2}
+.language-picker-menu{position:absolute;z-index:20;top:calc(100% + 5px);right:0;width:100%;min-width:165px;padding:5px;background:#fff;border:1px solid #dce3ea;border-radius:9px;box-shadow:0 10px 28px #26384a20}
+.language-picker-menu[hidden]{display:none}
+.language-picker-menu button{width:100%;display:flex;align-items:center;gap:10px;padding:9px 10px;border:0;border-radius:6px;background:transparent;color:#344252;text-align:left;font:600 11px 'DM Sans';cursor:pointer}
+.language-picker-menu button:hover,.language-picker-menu button.selected{background:#edf4fb;color:#315f8e}
+.language-picker-menu img{width:21px;height:15px;object-fit:cover;border:1px solid #dfe4e9;border-radius:2px}
+.visually-hidden-select{position:absolute!important;width:1px!important;height:1px!important;padding:0!important;margin:-1px!important;overflow:hidden!important;clip:rect(0,0,0,0)!important;white-space:nowrap!important;border:0!important}
+.login-button[hidden]{display:none!important}

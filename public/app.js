@@ -44,8 +44,12 @@ function updateTargetUI() {
   targetName.textContent = lang.name;
   targetFlag.src = lang.flag;
   targetFlag.alt = `${lang.name} flag`;
-  const selectFlag = document.getElementById('targetSelectFlag');
-  if (selectFlag) { selectFlag.src = lang.flag; selectFlag.alt = `${lang.name} flag`; }
+  const pickerName = document.getElementById('languagePickerName');
+  if (pickerName) pickerName.textContent = lang.name;
+  document.querySelectorAll('#languagePickerMenu [data-language]').forEach(option => {
+    option.classList.toggle('selected', option.dataset.language === targetSelect.value);
+    option.setAttribute('aria-selected', option.dataset.language === targetSelect.value ? 'true' : 'false');
+  });
   if (!lastTranslation) {
     resultElement.textContent = lang.placeholder;
     resultElement.classList.add('placeholder');
@@ -53,13 +57,34 @@ function updateTargetUI() {
   localStorage.setItem(TARGET_KEY, targetSelect.value);
   resultHint.textContent = `Source language detected automatically · Target: ${lang.name}`;
 }
-targetSelect.addEventListener('change', () => {
+function chooseTargetLanguage(language) {
+  if (!languages[language]) return;
+  targetSelect.value = language;
   lastTranslation = '';
   improveBtn.disabled = true;
   updateTargetUI();
   resultStatus.textContent = 'Ready for translation';
   resultStatus.classList.remove('ready');
+  document.getElementById('languagePickerMenu').hidden = true;
+  document.getElementById('languagePickerTrigger').setAttribute('aria-expanded', 'false');
+}
+const languagePickerTrigger = document.getElementById('languagePickerTrigger');
+const languagePickerMenu = document.getElementById('languagePickerMenu');
+languagePickerTrigger.addEventListener('click', () => {
+  languagePickerMenu.hidden = !languagePickerMenu.hidden;
+  languagePickerTrigger.setAttribute('aria-expanded', String(!languagePickerMenu.hidden));
 });
+languagePickerMenu.addEventListener('click', event => {
+  const option = event.target.closest('[data-language]');
+  if (option) chooseTargetLanguage(option.dataset.language);
+});
+document.addEventListener('click', event => {
+  if (!event.target.closest('#languagePicker')) {
+    languagePickerMenu.hidden = true;
+    languagePickerTrigger.setAttribute('aria-expanded', 'false');
+  }
+});
+targetSelect.addEventListener('change', () => chooseTargetLanguage(targetSelect.value));
 updateTargetUI();
 
 source.addEventListener('input', () => {
@@ -293,6 +318,24 @@ pdfDropzone.addEventListener('drop', event => {
   pdfs.slice(0, 2).forEach(file => { addPdfFile(file, nextSlot); nextSlot = nextSlot === 1 ? 2 : 1; });
   if (pdfs.length > 2) notify('Only two PDFs can be added at once.');
 });
+function cleanDocumentAnswer(value) {
+  return String(value)
+    .replace(/^\s{0,3}#{1,6}\s*/gm, '')
+    .replace(/\*\*(.*?)\*\*/g, '$1')
+    .replace(/__(.*?)__/g, '$1')
+    .replace(/\*(.*?)\*/g, '$1')
+    .replace(/_(.*?)_/g, '$1')
+    .replace(/^\s*[-*+]\s+/gm, '• ')
+    .replace(/^\s*\d+[.)]\s+/gm, '• ')
+    .replace(/^\s*>\s?/gm, '')
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+    .replace(/`{1,3}/g, '')
+    .replace(/^\s*[-*_]{3,}\s*$/gm, '')
+    .replace(/[ \t]+\n/g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
 async function submitPdfRequest({compare = false} = {}) {
   const question = document.getElementById('pdfQuestion').value.trim();
   if (!selectedPdf) return notify('Choose a PDF document first.');
@@ -312,7 +355,7 @@ async function submitPdfRequest({compare = false} = {}) {
     const response = await fetchWithRetry(endpoint, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
     const data = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(data.error || `Server error (${response.status})`);
-    qaAnswer.textContent = data.answer || 'No answer was returned.';
+    qaAnswer.textContent = cleanDocumentAnswer(data.answer || 'No answer was returned.');
     qaAnswer.hidden = false;
     qaStatus.textContent = `${compare ? 'Comparison ready' : 'Ready'} · ${(Number(data.geminiMs || 0) / 1000).toFixed(1)}s`;
   } catch (error) {

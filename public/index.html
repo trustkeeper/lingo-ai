@@ -74,13 +74,21 @@
           <div class="panel-head"><div><span class="panel-kicker">02 / RESULT</span><h3>Translation</h3></div><span class="result-status" id="resultStatus">Waiting for input</span></div>
           <div class="target-language-row">
             <label for="targetLanguage">Translate into</label>
-            <span class="select-flag"><img id="targetSelectFlag" src="/flags/pl.svg" alt="Polish flag"/></span><select id="targetLanguage" aria-label="Target language">
-              <option value="english">English</option>
-              <option value="polish" selected>Polish</option>
-              <option value="russian">Russian</option>
-              <option value="french">French</option>
-              <option value="italian">Italian</option>
-            </select>
+            <div class="language-picker" id="languagePicker">
+              <button class="language-picker-trigger" id="languagePickerTrigger" type="button" aria-haspopup="listbox" aria-expanded="false">
+                <span id="languagePickerName">Polish</span><span class="picker-chevron">⌄</span>
+              </button>
+              <div class="language-picker-menu" id="languagePickerMenu" role="listbox" aria-label="Choose target language" hidden>
+                <button type="button" role="option" data-language="english"><img src="/flags/gb.svg" alt=""/><span>English</span></button>
+                <button type="button" role="option" data-language="polish"><img src="/flags/pl.svg" alt=""/><span>Polish</span></button>
+                <button type="button" role="option" data-language="russian"><img src="/flags/ru.svg" alt=""/><span>Russian</span></button>
+                <button type="button" role="option" data-language="french"><img src="/flags/fr.svg" alt=""/><span>French</span></button>
+                <button type="button" role="option" data-language="italian"><img src="/flags/it.svg" alt=""/><span>Italian</span></button>
+              </div>
+              <select id="targetLanguage" aria-label="Target language" class="visually-hidden-select" tabindex="-1">
+                <option value="english">English</option><option value="polish" selected>Polish</option><option value="russian">Russian</option><option value="french">French</option><option value="italian">Italian</option>
+              </select>
+            </div>
           </div>
           <div class="result-card single-result-card">
             <div class="result-title"><div class="language-title"><img class="flag" id="targetLanguageFlag" src="/flags/pl.svg" alt="Polish flag"/><div><strong id="targetLanguageName">Polish</strong><small>Ready-to-use translation</small></div></div><button class="copy-button" id="copyTranslation" type="button" disabled>▢ Copy</button></div>

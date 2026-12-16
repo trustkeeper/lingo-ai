@@ -11,6 +11,7 @@ const workspaceSubnav = document.getElementById('workspaceSubnav');
 const translatorNav = document.querySelector('[data-view="translator"]');
 const authState = document.getElementById('authState');
 const logoutButton = document.getElementById('logoutButton');
+const publicSignInButton = document.getElementById('openAuth');
 const workspaceContent = document.getElementById('privateContent');
 const logisticsScreen = document.getElementById('logisticsScreen');
 const noteForm = document.getElementById('noteForm');
@@ -86,6 +87,7 @@ try {
     currentSession = session;
     supabase.auth.onAuthStateChange((_event, sessionNow) => {
       currentSession = sessionNow;
+      updatePublicSignInButton();
       if (sessionNow && !privateView.hidden && !logisticsScreen.hidden) loadNotes();
     });
   }
@@ -93,7 +95,12 @@ try {
   console.error('Auth configuration unavailable:', error);
 }
 
+function updatePublicSignInButton() {
+  if (publicSignInButton) publicSignInButton.hidden = Boolean(currentSession?.user);
+}
+
 function renderAuthenticatedState() {
+  updatePublicSignInButton();
   if (currentSession?.user) {
     authState.textContent = `Signed in as ${currentSession.user.email}. Workspace connected.`;
     authState.classList.add('authenticated');
@@ -272,3 +279,4 @@ if (!supabase) {
   authState.textContent = 'Authentication is not connected. The public translator remains available.';
   showMessage('Check the Supabase settings in Cloudflare.');
 } else if (currentSession?.user) renderAuthenticatedState();
+else updatePublicSignInButton();
