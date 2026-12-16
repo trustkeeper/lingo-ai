@@ -9,46 +9,123 @@
 </head>
 <body>
   <header class="header">
-    <div class="brand">LINGO <span>AI</span></div>
-    <div class="status">
+    <div>
+      <div class="brand">LINGO <span>AI</span></div>
+      <div class="subtitle">FREIGHT INTELLIGENCE</div>
+    </div>
+    <div class="connection">
       <span class="status-dot"></span>
-      Assistant ready
+      B2P workspace
     </div>
   </header>
 
   <main>
     <section class="card">
-      <h2>Logistics Assistant</h2>
-      <p>Analyze selected freight offers and prepare relevant business emails.</p>
+      <div class="section-heading">
+        <h2>Offer Scanner</h2>
+        <span class="tag">SPAMEX</span>
+      </div>
+
+      <p class="description">
+        Scan available freight offers on the currently opened B2P results page.
+      </p>
+
+      <label for="timeRange">Publication time</label>
+      <select id="timeRange">
+        <option value="15">Last 15 minutes</option>
+        <option value="30" selected>Last 30 minutes</option>
+        <option value="60">Last 1 hour</option>
+        <option value="180">Last 3 hours</option>
+        <option value="360">Last 6 hours</option>
+        <option value="1440">Last 24 hours</option>
+        <option value="all">All available offers</option>
+      </select>
+
+      <label for="offerLimit">Maximum offers to analyze</label>
+      <select id="offerLimit">
+        <option value="10">10 offers</option>
+        <option value="20">20 offers</option>
+        <option value="30" selected>30 offers</option>
+        <option value="50">50 offers</option>
+        <option value="100">100 offers</option>
+      </select>
+
       <button id="analyzeBtn" class="primary">
-        Analyze current page
+        <span>Start analysis</span>
       </button>
-      <div id="analysisResult" class="result">
-        Open a B2P offer and start the analysis.
+
+      <div id="analysisStatus" class="status-message">
+        Open your B2P search results page to begin.
+      </div>
+    </section>
+
+    <section class="stats-grid">
+      <div class="stat-card">
+        <strong id="scannedCount">0</strong>
+        <span>Scanned</span>
+      </div>
+      <div class="stat-card">
+        <strong id="duplicateCount">0</strong>
+        <span>Duplicates</span>
+      </div>
+      <div class="stat-card">
+        <strong id="blacklistCount">0</strong>
+        <span>Blacklist</span>
+      </div>
+      <div class="stat-card">
+        <strong id="matchedCount">0</strong>
+        <span>Matched</span>
       </div>
     </section>
 
     <section class="card">
-      <h2>Email Assistant</h2>
+      <div class="section-heading">
+        <h2>Matched offers</h2>
+        <span id="selectedCount" class="count-label">0 selected</span>
+      </div>
 
-      <label for="emailTo">Recipient</label>
-      <input id="emailTo" type="email" placeholder="Contact email">
+      <div id="offersList" class="offers-list">
+        <div class="empty-state">
+          <div class="empty-icon">⌕</div>
+          <strong>No offers analyzed yet</strong>
+          <p>Start the scanner to find relevant freight opportunities.</p>
+        </div>
+      </div>
 
-      <label for="emailSubject">Subject</label>
-      <input id="emailSubject" type="text" placeholder="Email subject">
-
-      <label for="emailBody">Message</label>
-      <textarea id="emailBody" rows="7" placeholder="Your business message..."></textarea>
-
-      <button id="openOutlookBtn" class="secondary">
-        Open Outlook
-      </button>
+      <div class="selection-actions">
+        <button id="selectAllBtn" class="secondary" disabled>
+          Select all
+        </button>
+        <button id="clearSelectionBtn" class="secondary" disabled>
+          Clear selection
+        </button>
+      </div>
     </section>
 
-    <footer>
-      LINGO AI · Logistics workspace
-    </footer>
+    <section class="card">
+      <div class="section-heading">
+        <h2>Outreach</h2>
+        <span class="tag">REVIEW REQUIRED</span>
+      </div>
+
+      <p class="description">
+        Prepare individual business messages for selected contacts.
+        Review each message before sending.
+      </p>
+
+      <button id="prepareBtn" class="primary" disabled>
+        Prepare selected offers
+      </button>
+
+      <div id="outreachStatus" class="status-message">
+        No offers selected.
+      </div>
+    </section>
   </main>
+
+  <footer>
+    LINGO AI · Logistics workspace
+  </footer>
 
   <script src="sidepanel.js"></script>
 </body>
