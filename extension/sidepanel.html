@@ -1,0 +1,55 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>LINGO AI</title>
+  <link rel="stylesheet" href="sidepanel.css">
+</head>
+<body>
+  <header class="header">
+    <div class="brand">LINGO <span>AI</span></div>
+    <div class="status">
+      <span class="status-dot"></span>
+      Assistant ready
+    </div>
+  </header>
+
+  <main>
+    <section class="card">
+      <h2>Logistics Assistant</h2>
+      <p>Analyze selected freight offers and prepare relevant business emails.</p>
+      <button id="analyzeBtn" class="primary">
+        Analyze current page
+      </button>
+      <div id="analysisResult" class="result">
+        Open a B2P offer and start the analysis.
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>Email Assistant</h2>
+
+      <label for="emailTo">Recipient</label>
+      <input id="emailTo" type="email" placeholder="Contact email">
+
+      <label for="emailSubject">Subject</label>
+      <input id="emailSubject" type="text" placeholder="Email subject">
+
+      <label for="emailBody">Message</label>
+      <textarea id="emailBody" rows="7" placeholder="Your business message..."></textarea>
+
+      <button id="openOutlookBtn" class="secondary">
+        Open Outlook
+      </button>
+    </section>
+
+    <footer>
+      LINGO AI · Logistics workspace
+    </footer>
+  </main>
+
+  <script src="sidepanel.js"></script>
+</body>
+</html>
