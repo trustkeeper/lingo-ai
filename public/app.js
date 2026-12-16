@@ -23,11 +23,11 @@ let selectedImage = null;
 let selectedImageUrl = '';
 let busy = false;
 const languages = {
-  english: { name: 'English', flag: '🇬🇧', placeholder: 'Your English translation will appear here...' },
-  polish: { name: 'Polish', flag: '🇵🇱', placeholder: 'Your Polish translation will appear here...' },
-  russian: { name: 'Russian', flag: '🇷🇺', placeholder: 'Your Russian translation will appear here...' },
-  french: { name: 'French', flag: '🇫🇷', placeholder: 'Your French translation will appear here...' },
-  italian: { name: 'Italian', flag: '🇮🇹', placeholder: 'Your Italian translation will appear here...' }
+  english: { name: 'English', flag: '/flags/gb.svg', placeholder: 'Your English translation will appear here...' },
+  polish: { name: 'Polish', flag: '/flags/pl.svg', placeholder: 'Your Polish translation will appear here...' },
+  russian: { name: 'Russian', flag: '/flags/ru.svg', placeholder: 'Your Russian translation will appear here...' },
+  french: { name: 'French', flag: '/flags/fr.svg', placeholder: 'Your French translation will appear here...' },
+  italian: { name: 'Italian', flag: '/flags/it.svg', placeholder: 'Your Italian translation will appear here...' }
 };
 
 function selectStyle(style) {
@@ -42,7 +42,10 @@ targetSelect.value = ['english', 'polish', 'russian', 'french', 'italian'].inclu
 function updateTargetUI() {
   const lang = languages[targetSelect.value] || languages.polish;
   targetName.textContent = lang.name;
-  targetFlag.textContent = lang.flag;
+  targetFlag.src = lang.flag;
+  targetFlag.alt = `${lang.name} flag`;
+  const selectFlag = document.getElementById('targetSelectFlag');
+  if (selectFlag) { selectFlag.src = lang.flag; selectFlag.alt = `${lang.name} flag`; }
   if (!lastTranslation) {
     resultElement.textContent = lang.placeholder;
     resultElement.classList.add('placeholder');
@@ -232,23 +235,94 @@ translateBtn.addEventListener('click', () => requestAI('translate'));
 improveBtn.addEventListener('click', () => requestAI('improve'));
 source.addEventListener('keydown', event => { if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') requestAI('translate'); });
 
-// PDF document Q&A (PDF bytes are sent only for the current request; no server-side storage).
+// PDF document review and comparison (files are sent only for the current request; no server-side storage).
 let selectedPdf = null;
-document.getElementById('pdfInput').addEventListener('change', event => {
-  const file=event.target.files?.[0]; if(!file) return;
-  if(file.type!=='application/pdf' && !file.name.toLowerCase().endsWith('.pdf')) { notify('Please choose a PDF file.'); return; }
-  if(file.size>8*1024*1024) { notify('PDF files must be 8 MB or smaller.'); return; }
-  selectedPdf=file; document.getElementById('pdfName').textContent=file.name; document.getElementById('qaStatus').textContent='PDF selected';
+let selectedPdf2 = null;
+const pdfInput = document.getElementById('pdfInput');
+const pdfCompareInput = document.getElementById('pdfCompareInput');
+const pdfDropzone = document.getElementById('pdfDropzone');
+const pdfSelectedFiles = document.getElementById('pdfSelectedFiles');
+const pdfSecondRow = document.getElementById('pdfSecondRow');
+const qaStatus = document.getElementById('qaStatus');
+const qaAnswer = document.getElementById('qaAnswer');
+const compareButton = document.getElementById('comparePdfs');
+
+function refreshPdfSelection() {
+  document.getElementById('pdfName').textContent = selectedPdf?.name || 'No first PDF';
+  document.getElementById('pdfSecondName').textContent = selectedPdf2?.name || 'No second PDF';
+  pdfSelectedFiles.hidden = !selectedPdf && !selectedPdf2;
+  pdfSecondRow.hidden = !selectedPdf2;
+  compareButton.disabled = !(selectedPdf && selectedPdf2);
+  qaStatus.textContent = selectedPdf2 ? 'Two PDFs selected' : selectedPdf ? 'PDF selected' : 'No document selected';
+  if (!selectedPdf && !selectedPdf2) qaAnswer.hidden = true;
+}
+function addPdfFile(file, preferredSlot = 1) {
+  if (!file) return;
+  if (file.type !== 'application/pdf' && !file.name.toLowerCase().endsWith('.pdf')) {
+    notify('Please choose a PDF file.'); return;
+  }
+  if (file.size > 8 * 1024 * 1024) { notify('Each PDF must be 8 MB or smaller.'); return; }
+  let slot = preferredSlot;
+  if (slot === 1 && selectedPdf && !selectedPdf2) slot = 2;
+  if (slot === 2 && !selectedPdf) slot = 1;
+  if (slot === 1) selectedPdf = file; else selectedPdf2 = file;
+  refreshPdfSelection();
+}
+pdfInput.addEventListener('change', event => { addPdfFile(event.target.files?.[0], 1); event.target.value = ''; });
+pdfCompareInput.addEventListener('change', event => { addPdfFile(event.target.files?.[0], 2); event.target.value = ''; });
+document.getElementById('removePdf1').addEventListener('click', () => { selectedPdf = null; refreshPdfSelection(); });
+document.getElementById('removePdf2').addEventListener('click', () => { selectedPdf2 = null; refreshPdfSelection(); });
+pdfDropzone.addEventListener('click', event => {
+  if (event.target.closest('label')) return;
+  (selectedPdf ? pdfCompareInput : pdfInput).click();
 });
-document.getElementById('askPdf').addEventListener('click', async () => {
-  const question=document.getElementById('pdfQuestion').value.trim(); const status=document.getElementById('qaStatus'); const answer=document.getElementById('qaAnswer');
-  if(!selectedPdf) return notify('Choose a PDF document first.'); if(!question) return notify('Enter a question about the document.');
-  const btn=document.getElementById('askPdf'); btn.disabled=true; btn.querySelector('span:nth-child(2)').textContent='Analyzing document…'; status.textContent='Reading PDF'; answer.hidden=true;
+pdfDropzone.addEventListener('keydown', event => {
+  if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); (selectedPdf ? pdfCompareInput : pdfInput).click(); }
+});
+pdfDropzone.addEventListener('dragover', event => {
+  const hasPdf = [...(event.dataTransfer?.items || [])].some(item => item.kind === 'file' && (item.type === 'application/pdf' || item.type === ''));
+  if (hasPdf) { event.preventDefault(); event.dataTransfer.dropEffect = 'copy'; pdfDropzone.classList.add('drag-over'); }
+});
+pdfDropzone.addEventListener('dragleave', event => { if (!pdfDropzone.contains(event.relatedTarget)) pdfDropzone.classList.remove('drag-over'); });
+pdfDropzone.addEventListener('drop', event => {
+  const files = [...(event.dataTransfer?.files || [])];
+  const pdfs = files.filter(file => file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf'));
+  if (!pdfs.length) return;
+  event.preventDefault(); pdfDropzone.classList.remove('drag-over');
+  let nextSlot = selectedPdf ? (selectedPdf2 ? 1 : 2) : 1;
+  pdfs.slice(0, 2).forEach(file => { addPdfFile(file, nextSlot); nextSlot = nextSlot === 1 ? 2 : 1; });
+  if (pdfs.length > 2) notify('Only two PDFs can be added at once.');
+});
+async function submitPdfRequest({compare = false} = {}) {
+  const question = document.getElementById('pdfQuestion').value.trim();
+  if (!selectedPdf) return notify('Choose a PDF document first.');
+  if (compare && !selectedPdf2) return notify('Add a second PDF to compare documents.');
+  if (!compare && !question) return notify('Enter a question about the document.');
+  const btn = compare ? compareButton : document.getElementById('askPdf');
+  const originalLabel = compare ? 'Compare PDFs' : 'Ask about PDF';
+  btn.disabled = true;
+  if (!compare) btn.querySelector('span:nth-child(2)').textContent = 'Analyzing document…';
+  qaStatus.textContent = compare ? 'Comparing documents…' : 'Reading PDF';
+  qaAnswer.hidden = true;
   try {
-    const pdfDataUrl=await fileToDataUrl(selectedPdf);
-    const response=await fetchWithRetry('/api/document-qa',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({pdfDataUrl,question,targetLanguage:targetSelect.value})});
-    const data=await response.json().catch(()=>({})); if(!response.ok) throw new Error(data.error||`Server error (${response.status})`);
-    answer.textContent=data.answer||'No answer was returned.'; answer.hidden=false; status.textContent=`Ready · ${(data.geminiMs/1000).toFixed(1)}s`;
-  } catch(error) { status.textContent='Could not complete'; notify(error.message||'PDF analysis failed.'); }
-  finally { btn.disabled=false; btn.querySelector('span:nth-child(2)').textContent='Ask about this document'; }
-});
+    const pdfDataUrl = await fileToDataUrl(selectedPdf);
+    const endpoint = compare ? '/api/document-compare' : '/api/document-qa';
+    const payload = { pdfDataUrl, question, targetLanguage: targetSelect.value };
+    if (compare) payload.pdfDataUrl2 = await fileToDataUrl(selectedPdf2);
+    const response = await fetchWithRetry(endpoint, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(data.error || `Server error (${response.status})`);
+    qaAnswer.textContent = data.answer || 'No answer was returned.';
+    qaAnswer.hidden = false;
+    qaStatus.textContent = `${compare ? 'Comparison ready' : 'Ready'} · ${(Number(data.geminiMs || 0) / 1000).toFixed(1)}s`;
+  } catch (error) {
+    qaStatus.textContent = 'Could not complete';
+    notify(error.message || 'PDF analysis failed.');
+  } finally {
+    btn.disabled = compare ? !(selectedPdf && selectedPdf2) : false;
+    if (!compare) btn.querySelector('span:nth-child(2)').textContent = originalLabel;
+  }
+}
+document.getElementById('askPdf').addEventListener('click', () => submitPdfRequest());
+compareButton.addEventListener('click', () => submitPdfRequest({ compare: true }));
+

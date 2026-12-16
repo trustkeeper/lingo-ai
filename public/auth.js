@@ -5,6 +5,10 @@ const authMessage = document.getElementById('authMessage');
 const loginForm = document.getElementById('loginForm');
 const privateView = document.getElementById('privateView');
 const publicShell = document.querySelector('.app-shell');
+const publicMain = document.querySelector('.main-area');
+const workspaceNav = document.querySelector('[data-view="private"]');
+const workspaceSubnav = document.getElementById('workspaceSubnav');
+const translatorNav = document.querySelector('[data-view="translator"]');
 const authState = document.getElementById('authState');
 const logoutButton = document.getElementById('logoutButton');
 const workspaceContent = document.getElementById('privateContent');
@@ -36,15 +40,26 @@ function notify(message) {
 function openLogin() { overlay.hidden = false; document.getElementById('loginEmail').focus(); }
 function closeLogin() { overlay.hidden = true; }
 function showPrivateView() {
-  publicShell.hidden = true;
+  publicShell.hidden = false;
+  publicMain.hidden = true;
   privateView.hidden = false;
+  publicShell.classList.add('workspace-mode');
   workspaceContent.hidden = false;
   logisticsScreen.hidden = true;
+  workspaceNav.classList.add('active');
+  workspaceNav.setAttribute('aria-expanded', 'true');
+  workspaceSubnav.hidden = false;
+  translatorNav.classList.remove('active');
   window.scrollTo(0, 0);
 }
 function showPublicView() {
   privateView.hidden = true;
-  publicShell.hidden = false;
+  publicMain.hidden = false;
+  publicShell.classList.remove('workspace-mode');
+  workspaceNav.classList.remove('active');
+  workspaceNav.setAttribute('aria-expanded', 'false');
+  workspaceSubnav.hidden = true;
+  translatorNav.classList.add('active');
   window.scrollTo(0, 0);
 }
 function showLogistics() {
@@ -176,13 +191,22 @@ function scheduleAutosave(delay = 900) { clearTimeout(autosaveTimer); autosaveDi
   if (currentSession?.user) { showPrivateView(); renderAuthenticatedState(); } else openLogin();
 });
 document.getElementById('closeAuth').addEventListener('click', closeLogin);
-document.getElementById('backToTranslator').addEventListener('click', showPublicView);
 document.getElementById('openLogistics').addEventListener('click', showLogistics);
 document.getElementById('backToWorkspace').addEventListener('click', showWorkspace);
 overlay.addEventListener('click', event => { if (event.target === overlay) closeLogin(); });
 document.addEventListener('keydown', event => { if (event.key === 'Escape') closeLogin(); });
-document.querySelector('[data-view="private"]').addEventListener('click', () => {
-  if (currentSession?.user) { showPrivateView(); renderAuthenticatedState(); } else openLogin();
+workspaceNav.addEventListener('click', () => {
+  if (currentSession?.user) { showPrivateView(); renderAuthenticatedState(); }
+  else openLogin();
+});
+translatorNav.addEventListener('click', showPublicView);
+workspaceSubnav.addEventListener('click', event => {
+  const button = event.target.closest('[data-workspace-section]');
+  if (!button) return;
+  const section = button.dataset.workspaceSection;
+  if (section === 'assistant') { showPrivateView(); showLogistics(); }
+  else if (section === 'spamex') { showPrivateView(); showWorkspace(); notify('SpamEX is being prepared.'); }
+  else if (section === 'rates') { showPrivateView(); showWorkspace(); notify('Rate Analysis is coming soon.'); }
 });
 loginForm.addEventListener('submit', async event => {
   event.preventDefault();

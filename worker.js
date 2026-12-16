@@ -112,6 +112,39 @@ async function handleDocumentQA(request, env) {
   } catch (error) { return json(502, { error: error.message || 'Could not analyze the PDF. Please try again.' }); }
 }
 
+async function handleDocumentCompare(request, env) {
+  if (request.method !== 'POST') return json(405, { error: 'Method not allowed.' });
+  if (!env.GEMINI_API_KEY) return json(503, { error: 'AI service is not configured.' });
+  const ip = request.headers.get('CF-Connecting-IP') || 'unknown';
+  if (isRateLimited(ip)) return json(429, { error: 'Too many requests. Please wait a moment and try again.' });
+  const contentLength = Number(request.headers.get('Content-Length') || 0);
+  if (contentLength > 23 * 1024 * 1024) return json(413, { error: 'The combined PDF request is too large. Each PDF may be up to 8 MB.' });
+  let body; try { body = await request.json(); } catch { return json(400, { error: 'Invalid request body.' }); }
+  let firstPdf, secondPdf;
+  try { firstPdf = parsePdfDataUrl(body.pdfDataUrl); secondPdf = parsePdfDataUrl(body.pdfDataUrl2); }
+  catch (error) { return json(400, { error: error.message }); }
+  const answerLanguage = ({english:'English',polish:'Polish',russian:'Russian',french:'French',italian:'Italian'})[body.targetLanguage] || 'English';
+  const extraQuestion = String(body.question || '').trim().slice(0, 1200);
+  const prompt = `You are LINGO AI, a precise transport-document comparison assistant. Compare the two attached PDF documents. The first attachment is DOCUMENT A; the second attachment is DOCUMENT B. Answer in clear ${answerLanguage}.\n\nCompare only information explicitly visible in the documents. Do not guess, assume or invent missing details. If a value is absent or unreadable, state "Not specified". Pay particular attention to: contracting parties and references; loading and unloading addresses and dates; cargo description, weight and loading meters; freight price and currency; payment period and the event that starts the payment term; POD/CMR and original-document requirements; loading/unloading time windows; penalties, deductions, waiting time, cancellation terms and additional charges.\n\nStructure the answer as:\n1. Key differences\n2. Terms that are identical\n3. Important changes or risks to verify\n4. Information missing from one or both documents\nUse a compact comparison table where useful. Quote exact figures, currencies, dates and periods. Clearly identify whether a difference is in Document A or Document B. Do not describe a difference unless supported by the PDFs.\n\n${extraQuestion ? `USER'S ADDITIONAL FOCUS:\n${extraQuestion}` : 'Compare all commercially important transport and payment terms.'}`;
+  try {
+    const model = env.GEMINI_MODEL || 'gemini-3.5-flash-lite';
+    const started = Date.now();
+    const upstream = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': env.GEMINI_API_KEY },
+      body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: prompt }, { text: 'DOCUMENT A — first PDF:' }, { inline_data: { mime_type: firstPdf.mimeType, data: firstPdf.data } }, { text: 'DOCUMENT B — second PDF:' }, { inline_data: { mime_type: secondPdf.mimeType, data: secondPdf.data } }] }], generationConfig: { temperature: 0.1, maxOutputTokens: 4500 } })
+    });
+    const geminiMs = Date.now() - started;
+    const payload = await upstream.json().catch(() => ({}));
+    if (!upstream.ok) {
+      if (upstream.status === 429) return json(429, { error: 'Gemini is temporarily busy or its request quota has been reached. Please retry shortly.' });
+      return json(502, { error: (payload?.error?.message || 'The document comparison service returned an error.').slice(0, 240) });
+    }
+    const answer = payload?.candidates?.[0]?.content?.parts?.map(part => part.text || '').join('').trim() || '';
+    if (!answer) return json(502, { error: 'No comparison was returned. Try text-based PDFs or smaller documents.' });
+    return json(200, { answer, geminiMs }, { 'X-Lingo-Gemini-Ms': String(geminiMs), 'Server-Timing': `gemini;dur=${geminiMs}` });
+  } catch (error) { return json(502, { error: error.message || 'Could not compare the PDF documents.' }); }
+}
+
 async function handleApi(request, env) {
   const url = new URL(request.url);
   if (url.pathname === '/api/auth-config' && request.method === 'GET') {
@@ -120,6 +153,7 @@ async function handleApi(request, env) {
     return json(200, { configured: Boolean(supabaseUrl && supabaseAnonKey), supabaseUrl, supabaseAnonKey });
   }
   if (url.pathname === '/api/document-qa') return handleDocumentQA(request, env);
+  if (url.pathname === '/api/document-compare') return handleDocumentCompare(request, env);
   if (url.pathname === '/api/verify-translation') return handleVerifyTranslation(request, env);
   if (url.pathname !== '/api/translate') return json(404, { error: 'API route not found.' });
   if (request.method !== 'POST') return json(405, { error: 'Method not allowed.' });

@@ -9,6 +9,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
   <link rel="stylesheet" href="/styles.css" />
 </head>
 <body>
@@ -21,12 +22,14 @@
       <div class="side-label">LINGO AI WORKSPACE</div>
       <nav class="side-nav" aria-label="Main navigation">
         <button class="side-item active" data-view="translator" type="button"><span class="side-icon">⇄</span><span>Translator</span><span class="nav-tag public-tag">PUBLIC</span></button>
-        <button class="side-item locked-item" data-view="private" type="button"><span class="side-icon">▦</span><span>Workspace</span><span class="nav-lock">⌑</span></button>
+        <button class="side-item" data-view="private" type="button" aria-expanded="false"><span class="side-icon">▦</span><span>Workspace</span><span class="nav-lock">⌄</span></button>
+        <div class="side-subnav workspace-subnav" id="workspaceSubnav" hidden>
+          <button type="button" data-workspace-section="spamex">SpamEX</button>
+          <button type="button" data-workspace-section="assistant">Assistant</button>
+          <button type="button" data-workspace-section="rates">Rate Analysis</button>
+        </div>
       </nav>
-      <div class="side-caption">Your workspace includes:</div>
-      <div class="side-subnav">
-        <span>Notes & Templates</span><span>Documents</span><span>Shipment History</span><span>Freight Rate Intelligence</span>
-      </div>
+
       <div class="sidebar-bottom">
         <div class="privacy-card"><span class="privacy-icon">✦</span><div><strong>Your words. Sharper.</strong><p>AI understands the meaning and purpose of your message and helps you express it naturally.</p></div></div>
         <div class="sidebar-foot">LINGO AI <span>·</span> FREE EDITION</div>
@@ -41,7 +44,7 @@
 
       <section class="intro-row">
         <div><h2>Say it your way. We will make it clearer.</h2><p>Write in any language — use a finished message, rough notes or simply explain what you want to communicate.</p></div>
-        <div class="language-flow"><span class="lang-chip source-chip">🌐 AUTO DETECT</span><span class="flow-arrow">→</span><span class="lang-chip">🇬🇧 EN</span><span class="lang-chip">🇵🇱 PL</span><span class="lang-chip">🇷🇺 RU</span><span class="lang-chip">🇫🇷 FR</span><span class="lang-chip">🇮🇹 IT</span></div>
+        <div class="language-flow"><span class="lang-chip source-chip"><span class="language-symbol auto-symbol">◎</span> AUTO DETECT</span><span class="flow-arrow">→</span><span class="lang-chip"><img src="/flags/gb.svg" alt=""/> EN</span><span class="lang-chip"><img src="/flags/pl.svg" alt=""/> PL</span><span class="lang-chip"><img src="/flags/ru.svg" alt=""/> RU</span><span class="lang-chip"><img src="/flags/fr.svg" alt=""/> FR</span><span class="lang-chip"><img src="/flags/it.svg" alt=""/> IT</span></div>
       </section>
 
       <section class="style-section">
@@ -71,16 +74,16 @@
           <div class="panel-head"><div><span class="panel-kicker">02 / RESULT</span><h3>Translation</h3></div><span class="result-status" id="resultStatus">Waiting for input</span></div>
           <div class="target-language-row">
             <label for="targetLanguage">Translate into</label>
-            <select id="targetLanguage" aria-label="Target language">
-              <option value="english">🇬🇧 English</option>
-              <option value="polish" selected>🇵🇱 Polish</option>
-              <option value="russian">🇷🇺 Russian</option>
-              <option value="french">🇫🇷 French</option>
-              <option value="italian">🇮🇹 Italian</option>
+            <span class="select-flag"><img id="targetSelectFlag" src="/flags/pl.svg" alt="Polish flag"/></span><select id="targetLanguage" aria-label="Target language">
+              <option value="english">English</option>
+              <option value="polish" selected>Polish</option>
+              <option value="russian">Russian</option>
+              <option value="french">French</option>
+              <option value="italian">Italian</option>
             </select>
           </div>
           <div class="result-card single-result-card">
-            <div class="result-title"><div class="language-title"><span class="flag" id="targetLanguageFlag">🇵🇱</span><div><strong id="targetLanguageName">Polish</strong><small>Ready-to-use translation</small></div></div><button class="copy-button" id="copyTranslation" type="button" disabled>▢ Copy</button></div>
+            <div class="result-title"><div class="language-title"><img class="flag" id="targetLanguageFlag" src="/flags/pl.svg" alt="Polish flag"/><div><strong id="targetLanguageName">Polish</strong><small>Ready-to-use translation</small></div></div><button class="copy-button" id="copyTranslation" type="button" disabled>▢ Copy</button></div>
             <div class="result-text placeholder" id="translationResult">Your translation will appear here...</div>
             <div class="editor-tools"><button class="text-action" id="editResult" type="button">Edit result</button><button class="text-action" id="saveEdit" type="button" hidden>Save edit</button><button class="text-action" id="cancelEdit" type="button" hidden>Cancel</button><button class="text-action" id="checkNumbers" type="button" disabled>Check key data</button></div>
             <div class="quality-report" id="qualityReport" hidden></div>
@@ -92,32 +95,38 @@
       <section class="document-qa panel">
         <div class="panel-head"><div><span class="panel-kicker">03 / DOCUMENT REVIEW</span><h3>Ask a question about a PDF</h3></div><span class="detect-badge">AI document analysis</span></div>
         <p class="qa-description">Upload a transport order, rate confirmation or contract and ask about payment terms, loading requirements, original documents, deadlines or penalties.</p>
-        <div class="qa-controls"><label class="image-upload-button" for="pdfInput">▤ <span>Choose PDF</span></label><input id="pdfInput" type="file" accept="application/pdf,.pdf" hidden><span id="pdfName" class="image-upload-note">PDF up to 8 MB</span></div>
+        <div class="pdf-dropzone" id="pdfDropzone" tabindex="0" role="button" aria-label="Drop PDF files here or choose files">
+          <span class="pdf-drop-icon">⇧</span><strong>Drag and drop PDF files here</strong><span>or choose one or two documents · Maximum 8 MB per PDF</span>
+          <div class="pdf-file-actions"><label class="image-upload-button" for="pdfInput">▤ <span>Choose first PDF</span></label><label class="image-upload-button secondary-upload" for="pdfCompareInput">＋ <span>Add second PDF</span></label></div>
+        </div>
+        <input id="pdfInput" type="file" accept="application/pdf,.pdf" hidden>
+        <input id="pdfCompareInput" type="file" accept="application/pdf,.pdf" hidden>
+        <div class="pdf-selected-files" id="pdfSelectedFiles" hidden>
+          <div class="pdf-selected-item"><span class="pdf-file-icon">PDF</span><span id="pdfName">No first PDF</span><button type="button" id="removePdf1" aria-label="Remove first PDF">×</button></div>
+          <div class="pdf-selected-item" id="pdfSecondRow" hidden><span class="pdf-file-icon">PDF</span><span id="pdfSecondName">No second PDF</span><button type="button" id="removePdf2" aria-label="Remove second PDF">×</button></div>
+        </div>
         <textarea id="pdfQuestion" class="qa-question" maxlength="1200" placeholder="Example: How many days are allowed for payment? Must original documents be sent by post? What is the loading time window?"></textarea>
-        <div class="qa-actions"><button id="askPdf" class="translate-button" type="button"><span class="button-icon">✧</span><span>Ask about this document</span><span class="button-arrow">→</span></button><span id="qaStatus" class="result-status">No document selected</span></div>
+        <div class="qa-actions"><button id="askPdf" class="translate-button" type="button"><span class="button-icon">✧</span><span>Ask about PDF</span><span class="button-arrow">→</span></button><button id="comparePdfs" class="compare-pdf-button" type="button" disabled>Compare PDFs</button><span id="qaStatus" class="result-status">No document selected</span></div>
         <div id="qaAnswer" class="qa-answer" hidden></div>
       </section>
       <footer class="page-footer"><span>LINGO AI <b>·</b> Clear words. Strong communication.</span><span>History is stored locally on this device · Your selected style is saved automatically</span></footer>
     </main>
-  </div>
-
-  <main class="private-view" id="privateView" hidden>
-    <header class="private-topbar"><a class="brand private-brand" href="#translator"><span class="brand-mark">L<span>.</span></span><span class="brand-copy"><strong>LINGO</strong><small>PRIVATE WORKSPACE</small></span></a><button class="back-button" id="backToTranslator" type="button">← Back to Translator</button></header>
+    <main class="private-view" id="privateView" hidden>
     <section class="private-content" id="privateContent">
       <div class="private-eyebrow">PERSONAL WORKSPACE</div>
       <h1>Workspace</h1>
       <p class="private-lead">Your work tools, documents and shipment history live here. Access is restricted to authorised users.</p>
       <div class="private-grid" id="moduleGrid">
-        <button class="private-module module-button" id="openLogistics" type="button"><span class="module-icon">✎</span><span class="module-copy"><h2>Logistics Assistant</h2><p>Personal notes, message templates and work documents.</p></span><span class="module-status">Open →</span></button>
-        <article class="private-module"><span class="module-icon">↗</span><div class="module-copy"><h2>Freight Rate Intelligence</h2><p>Completed shipment history and intelligent freight rate analysis.</p></div><span class="module-status">Coming soon</span></article>
-        <article class="private-module"><span class="module-icon">✉</span><div class="module-copy"><h2>SpamEX</h2><p>B2P freight offer workflow and email productivity tools.</p></div><span class="module-status">In development</span></article>
+        <article class="private-module"><span class="module-icon">✉</span><div class="module-copy"><h2>SpamEX</h2><p>Freight offer review, duplicate detection and communication workflow.</p></div><span class="module-status">In development</span></article>
+        <button class="private-module module-button" id="openLogistics" type="button"><span class="module-icon">✎</span><span class="module-copy"><h2>Assistant</h2><p>Personal notes, message templates and work documents.</p></span><span class="module-status">Open →</span></button>
+        <article class="private-module"><span class="module-icon">↗</span><div class="module-copy"><h2>Rate Analysis</h2><p>Completed shipment history and intelligent freight rate analysis.</p></div><span class="module-status">Coming soon</span></article>
       </div>
       <div class="auth-state" id="authState">Checking authentication…</div>
       <button class="logout-button" id="logoutButton" type="button" hidden>Sign out</button>
     </section>
     <section class="module-screen" id="logisticsScreen" hidden>
-      <div class="module-screen-top"><button class="back-button" id="backToWorkspace" type="button">← Workspace</button><span class="private-eyebrow">LOGISTICS ASSISTANT</span></div>
-      <div class="module-heading"><div><h1>Logistics Assistant</h1><p>Your personal notes and ready-to-use work templates.</p></div><button class="primary-action" id="newNoteButton" type="button">＋ New Entry</button></div>
+      <div class="module-screen-top"><button class="back-button" id="backToWorkspace" type="button">← Workspace</button><span class="private-eyebrow">ASSISTANT</span></div>
+      <div class="module-heading"><div><h1>Assistant</h1><p>Your personal notes and ready-to-use work templates.</p></div><button class="primary-action" id="newNoteButton" type="button">＋ New Entry</button></div>
       <div class="notes-toolbar">
         <div class="note-tabs" role="group" aria-label="Entry type"><button class="note-tab active" data-kind="all" type="button">All</button><button class="note-tab" data-kind="note" type="button">Notes</button><button class="note-tab" data-kind="template" type="button">Templates</button></div>
         <input id="notesSearch" class="notes-search" type="search" placeholder="Search titles and content…" aria-label="Search notes">
@@ -136,7 +145,8 @@
       <div class="notes-list" id="notesList"></div>
       <div class="documents-teaser"><div><strong>Documents</strong><p>Private storage for PDF, Word, Excel and document images will be added in a later update.</p></div><span>Coming soon</span></div>
     </section>
-  </main>
+    </main>
+  </div>
 
   <section class="auth-overlay" id="authOverlay" hidden aria-modal="true" role="dialog" aria-labelledby="authTitle">
     <div class="auth-dialog">

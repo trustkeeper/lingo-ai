@@ -4,7 +4,7 @@ This version replaces the Netlify Functions endpoints with a Cloudflare Worker a
 
 ## Project structure
 
-- `worker.js` — `/api/translate` and `/api/auth-config` API routes.
+- `worker.js` — translation, authentication configuration, translation verification, PDF Q&A and PDF comparison API routes.
 - `public/` — English-language user interface, translator and private workspace frontend.
 - `wrangler.jsonc` — Worker and static asset configuration.
 - `supabase/` — existing database schema and migration notes. No database migration is required for this deployment if the `notes.kind` migration has already been applied.
@@ -30,6 +30,9 @@ After adding variables/secrets, deploy again. The API endpoints are same-origin:
 
 - `GET /api/auth-config`
 - `POST /api/translate`
+- `POST /api/verify-translation`
+- `POST /api/document-qa`
+- `POST /api/document-compare`
 
 ## Local development
 
@@ -48,6 +51,7 @@ Never commit `.dev.vars` or real API credentials.
 - Preserves paragraphs, blank lines, lists and meaningful line breaks.
 - Supports image text extraction and translation for JPG, PNG, WEBP and GIF images up to 4 MB.
 - Offers Business / Professional, Assertive / Direct, Friendly / Natural and Formal / Legal styles.
+- Supports PDF question answering and comparison of two PDFs (up to 8 MB each); PDFs are sent for the current request and are not stored by the Worker.
 
 Image OCR and translation use the configured Gemini API model. Gemini API quota, model access and possible charges depend on the Google AI Studio project settings. Cloudflare's free plan does not make Gemini API usage free.
 
