@@ -1,8 +1,10 @@
+
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "lingo-ai",
   "main": "worker.js",
-  "compatibility_date": "2026-12-15","keep_vars": true,
+  "compatibility_date": "2026-12-15",
+  "keep_vars": true,
   "assets": {
     "directory": "./public",
     "binding": "ASSETS",
