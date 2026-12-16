@@ -125,12 +125,24 @@
       <h1>Workspace</h1>
       <p class="private-lead">Your work tools, documents and shipment history live here. Access is restricted to authorised users.</p>
       <div class="private-grid" id="moduleGrid">
-        <article class="private-module"><span class="module-icon">✉</span><div class="module-copy"><h2>SpamEX</h2><p>Freight offer review, duplicate detection and communication workflow.</p></div><span class="module-status">In development</span></article>
+        <button class="private-module module-button" id="openSpamEX" type="button"><span class="module-icon">✉</span><span class="module-copy"><h2>SpamEX</h2><p>Freight offer review, duplicate detection and communication workflow.</p></span><span class="module-status">Open →</span></button>
         <button class="private-module module-button" id="openLogistics" type="button"><span class="module-icon">✎</span><span class="module-copy"><h2>Assistant</h2><p>Personal notes, message templates and work documents.</p></span><span class="module-status">Open →</span></button>
         <article class="private-module"><span class="module-icon">↗</span><div class="module-copy"><h2>Rate Analysis</h2><p>Completed shipment history and intelligent freight rate analysis.</p></div><span class="module-status">Coming soon</span></article>
       </div>
       <div class="auth-state" id="authState">Checking authentication…</div>
       <button class="logout-button" id="logoutButton" type="button" hidden>Sign out</button>
+    </section>
+    <section class="module-screen" id="spamExScreen" hidden>
+      <div class="module-screen-top"><button class="back-button" id="backFromSpamEX" type="button">← Workspace</button><span class="private-eyebrow">B2P OFFER CONTROL</span></div>
+      <div class="module-heading"><div><h1>SpamEX</h1><p>Collect, review and de-duplicate freight offers before taking action.</p></div><span class="module-status">Manual review mode</span></div>
+      <div class="spamex-notice"><strong>Safe workflow</strong><span>Paste offers you are authorised to access. SpamEX does not scrape B2P or send messages automatically.</span></div>
+      <form class="spamex-entry" id="spamExForm">
+        <label for="spamExSource">Source / customer (optional)</label><input id="spamExSource" maxlength="120" placeholder="e.g. B2P offer / customer name">
+        <label for="spamExText">Freight offer text</label><textarea id="spamExText" rows="6" maxlength="12000" placeholder="Paste the offer details here — route, dates, cargo, weight, rate, contact details…" required></textarea>
+        <div class="spamex-entry-foot"><span>Duplicate detection checks normalised offer text within your account.</span><button class="primary-action" id="addSpamExOffer" type="submit">＋ Add to review</button></div>
+      </form>
+      <div class="spamex-toolbar"><div class="spamex-tabs" role="group" aria-label="Offer status"><button class="note-tab active" data-spam-filter="all" type="button">All</button><button class="note-tab" data-spam-filter="new" type="button">New</button><button class="note-tab" data-spam-filter="reviewed" type="button">Reviewed</button><button class="note-tab" data-spam-filter="blacklist" type="button">Blacklist</button></div><input id="spamExSearch" class="notes-search" type="search" placeholder="Search offers…" aria-label="Search offers"></div>
+      <div class="notes-state" id="spamExState">Loading offers…</div><div class="spamex-list" id="spamExList"></div>
     </section>
     <section class="module-screen" id="logisticsScreen" hidden>
       <div class="module-screen-top"><button class="back-button" id="backToWorkspace" type="button">← Workspace</button><span class="private-eyebrow">ASSISTANT</span></div>

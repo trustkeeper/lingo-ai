@@ -14,6 +14,11 @@ const logoutButton = document.getElementById('logoutButton');
 const publicSignInButton = document.getElementById('openAuth');
 const workspaceContent = document.getElementById('privateContent');
 const logisticsScreen = document.getElementById('logisticsScreen');
+const spamExScreen = document.getElementById('spamExScreen');
+const spamExList = document.getElementById('spamExList');
+const spamExState = document.getElementById('spamExState');
+let spamExOffers = [];
+let spamExFilter = 'all';
 const noteForm = document.getElementById('noteForm');
 const notesList = document.getElementById('notesList');
 const notesState = document.getElementById('notesState');
@@ -47,6 +52,7 @@ function showPrivateView() {
   publicShell.classList.add('workspace-mode');
   workspaceContent.hidden = false;
   logisticsScreen.hidden = true;
+  spamExScreen.hidden = true;
   workspaceNav.classList.add('active');
   workspaceNav.setAttribute('aria-expanded', 'true');
   workspaceSubnav.hidden = false;
@@ -65,12 +71,14 @@ function showPublicView() {
 }
 function showLogistics() {
   workspaceContent.hidden = true;
+  spamExScreen.hidden = true;
   logisticsScreen.hidden = false;
   window.scrollTo(0, 0);
   loadNotes();
 }
 function showWorkspace() {
   logisticsScreen.hidden = true;
+  spamExScreen.hidden = true;
   workspaceContent.hidden = false;
   closeEditor();
   window.scrollTo(0, 0);
@@ -193,12 +201,43 @@ async function persistEditor({quiet = false} = {}) {
 }
 function scheduleAutosave(delay = 900) { clearTimeout(autosaveTimer); autosaveDirty = true; setSaveStatus('Unsaved changes'); autosaveTimer = setTimeout(() => persistEditor({quiet:true}), delay); }
 
+// SpamEX: manually supplied offers, user-scoped Supabase storage, no automatic outreach.
+function normaliseOffer(value) {
+  return String(value || '').toLocaleLowerCase('en-GB').replace(/https?:\/\/\S+/g, ' ').replace(/[^\p{L}\p{N}]+/gu, ' ').trim().replace(/\s+/g, ' ');
+}
+function escapeSpam(value) { return escapeText(value); }
+function renderSpamEX() {
+  const query = document.getElementById('spamExSearch').value.trim().toLocaleLowerCase('en-GB');
+  const items = spamExOffers.filter(item => (spamExFilter === 'all' || item.status === spamExFilter) && (!query || `${item.source_label} ${item.raw_text}`.toLocaleLowerCase('en-GB').includes(query)));
+  spamExList.innerHTML = '';
+  if (!items.length) {
+    spamExState.hidden = false;
+    spamExState.textContent = spamExOffers.length ? 'No offers match this filter.' : 'No offers yet. Paste your first authorised B2P offer above.';
+    return;
+  }
+  spamExState.hidden = true;
+  spamExList.innerHTML = items.map(item => `<article class="spamex-card" data-id="${escapeSpam(item.id)}"><div class="spamex-card-head"><div><h3>${escapeSpam(item.source_label || 'Freight offer')}</h3><div class="spamex-meta">Added ${escapeSpam(formatDate(item.created_at))}</div></div><span class="spamex-status ${escapeSpam(item.status)}">${item.status === 'new' ? 'New' : item.status === 'reviewed' ? 'Reviewed' : 'Blacklist'}</span></div><p class="spamex-body">${escapeSpam(item.raw_text)}</p><div class="spamex-actions">${item.status !== 'reviewed' ? '<button data-spam-action="reviewed" type="button">Mark reviewed</button>' : '<button data-spam-action="new" type="button">Move to new</button>'}${item.status !== 'blacklist' ? '<button data-spam-action="blacklist" type="button">Add to blacklist</button>' : '<button data-spam-action="new" type="button">Remove from blacklist</button>'}<button data-spam-action="delete" type="button">Delete</button></div></article>`).join('');
+}
+async function loadSpamEX() {
+  if (!supabase || !currentSession?.user) return;
+  spamExState.hidden = false; spamExState.textContent = 'Loading offers…'; spamExList.innerHTML = '';
+  const { data, error } = await supabase.from('spamex_offers').select('*').eq('user_id', currentSession.user.id).order('created_at', { ascending: false });
+  if (error) { spamExState.textContent = error.message.includes('spamex_offers') ? 'SpamEX database table is not installed yet. Run the supplied Supabase SQL migration, then reload this module.' : `Could not load offers: ${error.message}`; return; }
+  spamExOffers = data || []; renderSpamEX();
+}
+function showSpamEX() {
+  workspaceContent.hidden = true; logisticsScreen.hidden = true; spamExScreen.hidden = false;
+  window.scrollTo(0, 0); loadSpamEX();
+}
+
 // Main navigation and login
  document.getElementById('openAuth').addEventListener('click', () => {
   if (currentSession?.user) { showPrivateView(); renderAuthenticatedState(); } else openLogin();
 });
 document.getElementById('closeAuth').addEventListener('click', closeLogin);
 document.getElementById('openLogistics').addEventListener('click', showLogistics);
+document.getElementById('openSpamEX').addEventListener('click', showSpamEX);
+document.getElementById('backFromSpamEX').addEventListener('click', showWorkspace);
 document.getElementById('backToWorkspace').addEventListener('click', showWorkspace);
 overlay.addEventListener('click', event => { if (event.target === overlay) closeLogin(); });
 document.addEventListener('keydown', event => { if (event.key === 'Escape') closeLogin(); });
@@ -212,7 +251,7 @@ workspaceSubnav.addEventListener('click', event => {
   if (!button) return;
   const section = button.dataset.workspaceSection;
   if (section === 'assistant') { showPrivateView(); showLogistics(); }
-  else if (section === 'spamex') { showPrivateView(); showWorkspace(); notify('SpamEX is being prepared.'); }
+  else if (section === 'spamex') { showPrivateView(); showSpamEX(); }
   else if (section === 'rates') { showPrivateView(); showWorkspace(); notify('Rate Analysis is coming soon.'); }
 });
 loginForm.addEventListener('submit', async event => {
@@ -232,6 +271,46 @@ loginForm.addEventListener('submit', async event => {
 logoutButton.addEventListener('click', async () => {
   if (supabase) await supabase.auth.signOut();
   currentSession = null; showPublicView();
+});
+
+// SpamEX interactions
+ document.getElementById('spamExForm').addEventListener('submit', async event => {
+  event.preventDefault();
+  if (!supabase || !currentSession?.user) return notify('Sign in to use SpamEX.');
+  const rawText = document.getElementById('spamExText').value.trim();
+  const sourceLabel = document.getElementById('spamExSource').value.trim();
+  const normalizedText = normaliseOffer(rawText);
+  if (normalizedText.length < 12) return notify('Add more offer details before saving.');
+  const submit = document.getElementById('addSpamExOffer'); submit.disabled = true; submit.textContent = 'Checking…';
+  try {
+    const { data: existing, error: findError } = await supabase.from('spamex_offers').select('id').eq('user_id', currentSession.user.id).eq('normalized_text', normalizedText).limit(1);
+    if (findError) throw findError;
+    if (existing?.length) { notify('Duplicate detected — this offer is already saved.'); return; }
+    const { error } = await supabase.from('spamex_offers').insert({ user_id: currentSession.user.id, source_label: sourceLabel || 'Freight offer', raw_text: rawText, normalized_text: normalizedText, status: 'new' });
+    if (error) { if (error.code === '23505') { notify('Duplicate detected — this offer is already saved.'); return; } throw error; }
+    document.getElementById('spamExForm').reset(); await loadSpamEX(); notify('Offer added to review.');
+  } catch (error) { notify(error.message || 'Could not save this offer.'); }
+  finally { submit.disabled = false; submit.textContent = '＋ Add to review'; }
+});
+document.getElementById('spamExSearch').addEventListener('input', renderSpamEX);
+document.querySelectorAll('[data-spam-filter]').forEach(button => button.addEventListener('click', () => {
+  spamExFilter = button.dataset.spamFilter;
+  document.querySelectorAll('[data-spam-filter]').forEach(tab => tab.classList.toggle('active', tab === button));
+  renderSpamEX();
+}));
+spamExList.addEventListener('click', async event => {
+  const button = event.target.closest('button[data-spam-action]'); if (!button) return;
+  const card = button.closest('.spamex-card'); const item = spamExOffers.find(entry => entry.id === card?.dataset.id); if (!item) return;
+  const action = button.dataset.spamAction;
+  if (action === 'delete') {
+    if (!confirm('Delete this offer permanently?')) return;
+    const { error } = await supabase.from('spamex_offers').delete().eq('id', item.id).eq('user_id', currentSession.user.id);
+    if (error) return notify(error.message); notify('Offer deleted.');
+  } else {
+    const { error } = await supabase.from('spamex_offers').update({ status: action, updated_at: new Date().toISOString() }).eq('id', item.id).eq('user_id', currentSession.user.id);
+    if (error) return notify(error.message); notify(action === 'blacklist' ? 'Offer added to blacklist.' : action === 'reviewed' ? 'Offer marked as reviewed.' : 'Offer moved to new.');
+  }
+  await loadSpamEX();
 });
 
 // Notes and message templates

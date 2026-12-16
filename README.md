@@ -58,3 +58,9 @@ Image OCR and translation use the configured Gemini API model. Gemini API quota,
 ## Security notes
 
 The in-memory request throttle is best-effort per Worker isolate, not a global persistent rate limiter. Configure Cloudflare Rate Limiting rules before opening the public translator to significant traffic. Keep Supabase Row Level Security enabled and retain user-scoped policies.
+
+## SpamEX MVP setup
+
+Before using SpamEX, open Supabase → SQL Editor and run `supabase/migration_spamex.sql` once. The migration creates `spamex_offers` with Row Level Security and a per-user unique index for duplicate detection. No new API key or paid service is required.
+
+The first SpamEX version accepts offer text that the authorised user manually copies into the workspace. It supports account-scoped storage, duplicate detection, search, status filters (New / Reviewed / Blacklist), status changes and deletion. It does not scrape B2P, bypass platform controls, or send messages automatically.
