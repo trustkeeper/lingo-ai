@@ -11,47 +11,11 @@ const selectAllBtn = document.getElementById("selectAllBtn");
 const clearSelectionBtn = document.getElementById("clearSelectionBtn");
 const prepareBtn = document.getElementById("prepareBtn");
 
-let currentOffers = [];
-
 function setStatus(message) {
   analysisStatus.textContent = message;
 }
 
-function updateSelection() {
-  const selected = currentOffers.filter(offer => offer.selected).length;
-  selectedCount.textContent = `${selected} selected`;
-  prepareBtn.disabled = selected === 0;
-  selectAllBtn.disabled = currentOffers.length === 0;
-  clearSelectionBtn.disabled = selected === 0;
-}
-
-function parseAge(text) {
-  const value = text.toLowerCase();
-
-  let match = value.match(/il y a\s*(\d+)\s*min/);
-  if (match) return Number(match[1]);
-
-  match = value.match(/il y a\s*(\d+)\s*h/);
-  if (match) return Number(match[1]) * 60;
-
-  match = value.match(/il y a\s*(\d+)\s*jour/);
-  if (match) return Number(match[1]) * 1440;
-
-  if (value.includes("quelques secondes")) return 0;
-
-  return null;
-}
-
-function normalize(text) {
-  return text
-    .toLowerCase()
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .replace(/\s+/g, " ")
-    .trim();
-}
-
-async function readB2PPage() {
+async function inspectFirstOfferDetails() {
   const tabs = await chrome.tabs.query({
     active: true,
     currentWindow: true
@@ -65,192 +29,171 @@ async function readB2PPage() {
 
   const results = await chrome.scripting.executeScript({
     target: { tabId: tab.id },
-    func: () => {
+    func: async () => {
       const selector = "div.ba-search-offerList-showDetail";
 
-      const rows = Array.from(document.querySelectorAll(selector));
+      const visible = (element) => {
+        const rect = element.getBoundingClientRect();
+        const style = getComputedStyle(element);
+
+        return rect.width > 0 &&
+          rect.height > 0 &&
+          style.display !== "none" &&
+          style.visibility !== "hidden" &&
+          Number(style.opacity) !== 0;
+      };
+
+      const rows = Array.from(
+        document.querySelectorAll(selector)
+      ).filter(visible);
+
+      if (!rows.length) {
+        return {
+          success: false,
+          message: "No visible offer rows found."
+        };
+      }
+
+      const firstOfferText = (rows[0].innerText || "")
+        .replace(/\s+/g, " ")
+        .trim();
+
+      rows[0].scrollIntoView({
+        block: "center",
+        behavior: "instant"
+      });
+
+      rows[0].click();
+
+      await new Promise(resolve => setTimeout(resolve, 1000));
+
+      const detailSelectors = [
+        '[role="dialog"]',
+        'aside',
+        '[class*="detail"]',
+        '[class*="Detail"]',
+        '[class*="drawer"]',
+        '[class*="Drawer"]',
+        '[class*="panel"]',
+        '[class*="Panel"]'
+      ];
+
+      const found = new Set();
+
+      for (const selector of detailSelectors) {
+        document.querySelectorAll(selector).forEach(element => {
+          if (visible(element)) found.add(element);
+        });
+      }
+
+      const details = Array.from(found)
+        .map(element => {
+          const text = (element.innerText || "")
+            .replace(/\s+/g, " ")
+            .trim();
+
+          return {
+            tag: element.tagName.toLowerCase(),
+            className: typeof element.className === "string"
+              ? element.className.slice(0, 180)
+              : "",
+            length: text.length,
+            text: text.slice(0, 2500)
+          };
+        })
+        .filter(item => item.length > 20)
+        .sort((a, b) => b.length - a.length)
+        .slice(0, 8);
 
       return {
-        url: location.href,
-        title: document.title,
-        rows: rows.map((row, index) => ({
-          index,
-          text: (row.innerText || "").replace(/\s+/g, " ").trim(),
-          className: typeof row.className === "string"
-            ? row.className
-            : ""
-        })).filter(row => row.text.length > 10)
+        success: true,
+        firstOfferText,
+        detailCandidates: details,
+        pageTitle: document.title
       };
     }
   });
 
-  if (!results?.[0]?.result) {
-    throw new Error("Could not read the B2P results.");
-  }
-
-  return results[0].result;
+  return results?.[0]?.result;
 }
 
-function renderOffers(offers) {
+function displayResults(result) {
   offersList.replaceChildren();
 
-  if (!offers.length) {
-    const empty = document.createElement("div");
-    empty.className = "empty-state";
-
-    const title = document.createElement("strong");
-    title.textContent = "No matching offers found";
-
-    const description = document.createElement("p");
-    description.textContent =
-      "Try another publication period or check the active B2P filter.";
-
-    empty.append(title, description);
-    offersList.appendChild(empty);
-    return;
-  }
-
-  offers.forEach((offer, index) => {
+  const addBlock = (headingText, bodyText) => {
     const card = document.createElement("div");
     card.className = "offer-item";
 
-    const top = document.createElement("div");
-    top.className = "offer-top";
+    const heading = document.createElement("div");
+    heading.className = "offer-route";
+    heading.textContent = headingText;
 
-    const checkbox = document.createElement("input");
-    checkbox.type = "checkbox";
-    checkbox.className = "offer-checkbox";
-    checkbox.checked = offer.selected;
+    const body = document.createElement("div");
+    body.className = "offer-meta";
+    body.textContent = bodyText || "No text found.";
 
-    checkbox.addEventListener("change", () => {
-      offer.selected = checkbox.checked;
-      updateSelection();
-    });
-
-    const info = document.createElement("div");
-    info.className = "offer-info";
-
-    const route = document.createElement("div");
-    route.className = "offer-route";
-    route.textContent = `B2P offer #${index + 1}`;
-
-    const details = document.createElement("div");
-    details.className = "offer-meta";
-    details.textContent = offer.text;
-
-    const age = document.createElement("div");
-    age.className = "offer-email";
-    age.textContent = offer.ageMinutes === null
-      ? "Publication time not recognized"
-      : `Published ${offer.ageMinutes} min ago`;
-
-    info.append(route, details, age);
-    top.append(checkbox, info);
-    card.appendChild(top);
-
+    card.append(heading, body);
     offersList.appendChild(card);
-  });
-}
+  };
 
-async function analyzeOffers() {
-  const result = await readB2PPage();
-
-  const timeRange = document.getElementById("timeRange").value;
-  const limit = Number(document.getElementById("offerLimit").value);
-
-  const seen = new Set();
-  const unique = [];
-  let duplicates = 0;
-
-  for (const row of result.rows) {
-    const key = normalize(row.text);
-
-    if (seen.has(key)) {
-      duplicates++;
-      continue;
-    }
-
-    seen.add(key);
-
-    const ageMinutes = parseAge(row.text);
-
-    if (timeRange !== "all") {
-      if (ageMinutes === null || ageMinutes > Number(timeRange)) {
-        continue;
-      }
-    }
-
-    unique.push({
-      text: row.text,
-      ageMinutes,
-      selected: true
-    });
+  if (!result?.success) {
+    addBlock("Offer not found", result?.message || "Unknown error.");
+    return;
   }
 
-  const matched = unique.slice(0, limit);
+  addBlock("Clicked offer", result.firstOfferText);
 
-  currentOffers = matched;
-
-  scannedCount.textContent = String(result.rows.length);
-  duplicateCount.textContent = String(duplicates);
-  blacklistCount.textContent = "0";
-  matchedCount.textContent = String(matched.length);
-
-  renderOffers(matched);
-  updateSelection();
-
-  setStatus(
-    `Read ${result.rows.length} loaded B2P rows. ` +
-    `${duplicates} exact duplicates removed. ` +
-    `${matched.length} offers match the selected period and limit.`
-  );
+  if (!result.detailCandidates.length) {
+    addBlock(
+      "Details panel not detected",
+      "The offer was clicked, but no visible detail container was identified."
+    );
+  } else {
+    result.detailCandidates.forEach((item, index) => {
+      addBlock(
+        `Details candidate ${index + 1} · ${item.tag}`,
+        `Class: ${item.className || "none"}\n\n${item.text}`
+      );
+    });
+  }
 }
 
 analyzeBtn.addEventListener("click", async () => {
   analyzeBtn.disabled = true;
-  analyzeBtn.textContent = "Reading offers...";
-  setStatus("Reading loaded offers from B2P...");
+  analyzeBtn.textContent = "Opening offer...";
+  setStatus("Opening the first visible B2P offer...");
 
   try {
-    await analyzeOffers();
+    const result = await inspectFirstOfferDetails();
+
+    if (!result?.success) {
+      throw new Error(result?.message || "Could not inspect offer.");
+    }
+
+    displayResults(result);
+
+    scannedCount.textContent = "1";
+    duplicateCount.textContent = "—";
+    blacklistCount.textContent = "—";
+    matchedCount.textContent = "—";
+    selectedCount.textContent = "Diagnostic";
+
+    selectAllBtn.disabled = true;
+    clearSelectionBtn.disabled = true;
+    prepareBtn.disabled = true;
+
+    setStatus(
+      "One offer opened. Details panel inspected. " +
+      "This is a diagnostic test, not bulk scanning."
+    );
   } catch (error) {
-    setStatus(error.message || "Offer reading failed.");
+    setStatus(error.message || "Offer inspection failed.");
   } finally {
     analyzeBtn.disabled = false;
     analyzeBtn.textContent = "Start analysis";
   }
 });
 
-selectAllBtn.addEventListener("click", () => {
-  currentOffers.forEach(offer => offer.selected = true);
-  renderOffers(currentOffers);
-  updateSelection();
-});
-
-clearSelectionBtn.addEventListener("click", () => {
-  currentOffers.forEach(offer => offer.selected = false);
-  renderOffers(currentOffers);
-  updateSelection();
-});
-
-prepareBtn.addEventListener("click", () => {
-  setStatus(
-    "Offer selection is ready. Contact extraction and message preparation are not connected yet."
-  );
-});
-
-function resetPanel() {
-  currentOffers = [];
-  scannedCount.textContent = "0";
-  duplicateCount.textContent = "0";
-  blacklistCount.textContent = "0";
-  matchedCount.textContent = "0";
-  selectedCount.textContent = "0 selected";
-  selectAllBtn.disabled = true;
-  clearSelectionBtn.disabled = true;
-  prepareBtn.disabled = true;
-  renderOffers([]);
-}
-
-resetPanel();
-setStatus("Open a B2P results page and start analysis.");
+selectAllBtn.disabled = true;
+clearSelectionBtn.disabled = true;
+prepareBtn.disabled = true;
