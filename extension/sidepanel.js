@@ -6,7 +6,11 @@ const EMAIL_RE = /[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/;
 const state = {
   running: false,
   tabId: null,
+  detected: 0,
+  detectedKeys: new Set(),
   scanned: 0,
+  openFailed: 0,
+  ageSkipped: 0,
   duplicates: 0,
   blacklisted: 0,
   unsuitable: 0,
@@ -189,6 +193,7 @@ async function pageAction(action, data = {}) {
       const selector = ".virtual-items .b2p-table-lin-sep.grow.flex.overflow-hidden";
 
       function rows() {
+        const occurrences = new Map();
         return [...document.querySelectorAll(selector)].flatMap(el => {
           const cols = [...el.children];
           if (cols.length < 5 || !visible(el)) return [];
@@ -205,18 +210,25 @@ async function pageAction(action, data = {}) {
 
           const params = clean(cols[3].innerText);
           const key = JSON.stringify([company, ...route, params]);
+          const occurrence = occurrences.get(key) || 0;
+          occurrences.set(key, occurrence + 1);
           const distance = params.match(/\b\d+(?:[.,]\d+)?\s*km\b/i)?.[0] || "";
+          const rowText = clean(el.innerText).slice(0, 2200);
+          const linkId = el.querySelector('a[href*="/offer/"]')?.getAttribute("href")?.match(/\/offer\/([^/?#]+)/)?.[1] || "";
+          const dataId = el.getAttribute("data-offer-id") || el.getAttribute("data-id") || el.dataset?.offerId || el.dataset?.id || "";
+          const identity = linkId || dataId || JSON.stringify([key, age, rowText, occurrence]);
 
           return [{
             el,
             key,
-            id: key,
+            identity,
+            occurrence,
             company,
             route,
             params,
             distance,
             age,
-            text: clean(el.innerText).slice(0, 2200)
+            text: rowText
           }];
         });
       }
@@ -237,14 +249,6 @@ async function pageAction(action, data = {}) {
         const emails = [...new Set(links.map(a =>
           clean(a.getAttribute("href").slice(7).split("?")[0]).toLowerCase()
         ))];
-
-        const codes = "FR BE NL DE ES IT PT PL LU AT CH CZ SK HU RO BG HR SI DK SE NO FI EE LV LT GB UK IE GR EL TR".split(" ");
-        const names = {
-          france:"FR", belgium:"BE", belgique:"BE", germany:"DE", allemagne:"DE",
-          netherlands:"NL", "pays-bas":"NL", spain:"ES", espagne:"ES",
-          italy:"IT", italie:"IT", poland:"PL", pologne:"PL", portugal:"PT",
-          luxembourg:"LU", switzerland:"CH", suisse:"CH", austria:"AT", autriche:"AT"
-        };
 
         const candidates = [];
         for (const img of document.querySelectorAll('img[src*="/assets/flags/"]')) {
@@ -333,49 +337,61 @@ async function pageAction(action, data = {}) {
           scrollHeight: scroller?.scrollHeight || 0,
           clientHeight: scroller?.clientHeight || 0,
           page: location.href,
-          firstId: list[0]?.key || "",
-          lastId: list[list.length - 1]?.key || "",
+          firstId: list[0]?.identity || list[0]?.key || "",
+          lastId: list[list.length - 1]?.identity || list[list.length - 1]?.key || "",
           rowCount: list.length
         };
       }
 
       if (action === "open") {
-        const before = extractDetails();
-        let match = rows().filter(row => row.key === data.key);
-        if (match.length !== 1) {
+        const matches = rows().filter(row => row.key === data.key);
+        const rowData = matches[data.occurrence || 0];
+        if (!rowData || rowData.identity !== data.identity) {
           return {
             success: false,
-            reason: match.length ? "row_ambiguous" : "row_not_visible",
-            key: data.key,
-            matches: match.length
+            reason: "row_identity_not_found",
+            matches: matches.length,
+            requestedOccurrence: data.occurrence || 0
           };
         }
 
-        // Match the colleague's working mechanism: click the loading column,
-        // not the whole row and not a guessed nested button.
-        const row = match[0].el;
-        const cols = [...row.children];
-        const clickTarget = cols[1];
+        const row = rowData.el;
+        const clickTarget = row.children?.[1];
         if (!clickTarget || !visible(clickTarget)) {
-          return { success: false, reason: "loading_column_missing", key: data.key };
+          return { success: false, reason: "loading_column_missing" };
         }
 
-        const beforeUrl = location.href;
+        const beforeUrlId = location.pathname.match(/\/offer\/([^/]+)/)?.[1] || "";
+        const panelSelector = ".b2p-padding.h-full.shrink-0.pt-2.md\\:pt-5.w-80";
+        const beforePanel = clean(document.querySelector(panelSelector)?.innerText || "");
+        const routePart = value => clean(value).replace(/^[A-Z]{2}\s*/, "").toLowerCase();
+        const routeFits = (rowValue, detailValue) => {
+          const a = routePart(rowValue);
+          const b = clean(detailValue).toLowerCase();
+          if (!a || !b) return false;
+          const tokens = a.split(/\s+/).filter(token => token.length >= 3);
+          return b.includes(a) || a.includes(b) || tokens.some(token => b.includes(token));
+        };
+
+        // Proven B2P interaction: click the loading column, never the whole row.
         clickTarget.click();
 
         for (let attempt = 0; attempt < 56; attempt++) {
           await wait(125);
           const latest = extractDetails();
-          const urlChanged = location.href !== beforeUrl;
-          const detailChanged =
-            JSON.stringify([latest.routes, latest.emails]) !==
-            JSON.stringify([before.routes, before.emails]);
+          const currentUrlId = location.pathname.match(/\/offer\/([^/]+)/)?.[1] || "";
+          const panelChanged = !!latest.panelText && latest.panelText !== beforePanel;
+          const urlChanged = !!currentUrlId && currentUrlId !== beforeUrlId;
+          const routeVerified = latest.routes.length === 2 &&
+            routeFits(rowData.route[0], latest.routes[0].address) &&
+            routeFits(rowData.route[1], latest.routes[1].address);
 
-          if (latest.routes.length === 2 && latest.emails.length === 1 && detailChanged) {
+          if ((urlChanged || panelChanged) && routeVerified && latest.emails.length === 1) {
             return {
               success: true,
-              id: data.key,
               key: data.key,
+              identity: data.identity,
+              offerId: currentUrlId,
               email: latest.emails[0],
               routes: latest.routes,
               cargo: latest.cargo,
@@ -384,6 +400,7 @@ async function pageAction(action, data = {}) {
               panelLines: (latest.panelText || "").split(/\r?\n/).map(clean).filter(Boolean),
               url: latest.url,
               urlChanged,
+              panelChanged,
               attempts: attempt + 1,
               clickMethod: "row.children[1].click()"
             };
@@ -393,12 +410,14 @@ async function pageAction(action, data = {}) {
         const final = extractDetails();
         return {
           success: false,
-          reason: "detail_not_verified_after_56_polls",
+          reason: "offer_not_fully_verified_after_56_polls",
           key: data.key,
+          identity: data.identity,
+          offerId: location.pathname.match(/\/offer\/([^/]+)/)?.[1] || "",
           emailCount: final.emails.length,
           routeCount: final.routes.length,
-          candidates: final.candidates,
-          url: location.href
+          routeCandidates: final.candidates,
+          panelChanged: final.panelText !== beforePanel
         };
       }
 
@@ -474,7 +493,6 @@ function extractGoods(lines, rowText) {
   const combined = `${lines.join(" ")} ${rowText}`;
   const labeled = combined.match(/(?:goods?|cargo|marchandise|marchandises|produit|produits|commodity)\s*[:\-]\s*([^|;]{2,90})/i);
   if (labeled) return clean(labeled[1]);
-  // Use only an explicit cargo-like phrase; do not invent a goods value.
   const candidates = lines.filter(line =>
     line.length >= 3 && line.length <= 70 &&
     !EMAIL_RE.test(line) &&
@@ -482,13 +500,7 @@ function extractGoods(lines, rowText) {
     !/\b(?:FR|DE|PL|BE|NL|ES|IT)\s*[- ]?\d{2,5}\b/i.test(line) &&
     !/^(?:contact|email|telephone|phone|company|societe|société|distance|poids|longueur|vehicle|vehicule)\b/i.test(line)
   );
-  // If the detail panel does not expose a clear goods field, leave it empty:
-  // incomplete records are not deduplicated on a guessed cargo description.
   return candidates.find(line => /(?:palette|palettes|carton|cartons|aliment|food|bois|metal|métal|acier|papier|lait|milk|produit|marchandise|machines?|textile|meuble|meubles|vrac|bulk|refriger|frigo)/i.test(line)) || "";
-}
-
-function extractSpec(text, regex) {
-  return clean(text.match(regex)?.[0] || "");
 }
 
 function parseOffer(row, detail) {
@@ -500,9 +512,7 @@ function parseOffer(row, detail) {
   const weight = cargo?.weight || params.match(/\b\d+(?:[.,]\d+)?\s*t\b/i)?.[0] || "";
   const length = cargo?.length || params.match(/\b\d+(?:[.,]\d+)?\s*m\b/i)?.[0] || "";
   const vehicle = cargo?.type || "";
-  // The B2P row's fourth column contains the cargo/parameters text.
-  // Strip measurable specs and vehicle labels; retain the remaining goods text.
-  const goods = params
+  const goods = extractGoods(detail.panelLines || [], row.text || params) || params
     .replace(/\b\d+(?:[.,]\d+)?\s*km\b/gi, " ")
     .replace(/\b\d+(?:[.,]\d+)?\s*(?:t|tonnes?|kg)\b/gi, " ")
     .replace(/\b\d+(?:[.,]\d+)?\s*m\b/gi, " ")
@@ -512,7 +522,7 @@ function parseOffer(row, detail) {
     .trim();
 
   return {
-    id: row.key,
+    id: detail.offerId || row.identity || row.key,
     key: row.key,
     email: norm(detail.email),
     company: row.company || "Company not identified",
@@ -560,35 +570,49 @@ function addOffer(offer) {
 }
 
 async function processRow(row) {
-  if (state.seen.has(row.key)) return;
-  state.seen.add(row.key);
-  state.scanned++;
+  const identity = row.identity || row.key;
+  if (state.seen.has(identity)) return;
+
+  state.detectedKeys.add(identity);
+  state.detected = state.detectedKeys.size;
 
   if (isTooOld(row)) {
+    state.seen.add(identity);
+    state.ageSkipped++;
     state.unsuitable++;
     updateStats();
     return;
   }
 
-  const detail = await pageAction("open", { key: row.key });
-  if (!detail?.success || detail.key !== row.key) {
+  const detail = await pageAction("open", {
+    key: row.key,
+    identity,
+    occurrence: row.occurrence || 0
+  });
+
+  if (!detail?.success || detail.identity !== identity) {
+    state.seen.add(identity);
+    state.openFailed++;
     state.unsuitable++;
     updateStats();
     setStatus(
-      `Could not verify offer: ${detail?.reason || "unknown reason"}` +
-      `${detail?.matches ? ` (${detail.matches} matching rows)` : ""}` +
-      `${detail?.emailCount !== undefined ? ` · emails ${detail.emailCount}, routes ${detail.routeCount}` : ""}.`
+      `Offer detected but NOT verified: ${detail?.reason || "unknown reason"}` +
+      `${detail?.matches !== undefined ? ` · matching rows ${detail.matches}` : ""}` +
+      `${detail?.emailCount !== undefined ? ` · emails ${detail.emailCount}, routes ${detail.routeCount}` : ""}. ` +
+      `Opened and checked: ${state.scanned} · failed opens: ${state.openFailed}.`
     );
     return;
   }
 
+  state.seen.add(identity);
+  state.scanned++;
   const offer = parseOffer(row, detail);
   const outcome = addOffer(offer);
   if (outcome === "matched") renderOffers();
   else updateStats();
 
   if (outcome === "duplicate") {
-    setStatus(`Duplicate skipped: ${offer.email} · ${offer.loading} → ${offer.unloading}`);
+    setStatus(`Duplicate confirmed after opening: ${offer.email} · ${offer.loading} → ${offer.unloading}`);
   }
 }
 
@@ -619,16 +643,19 @@ async function scanLoop() {
       }
       state.lastFilterMarker = marker;
 
-      const candidates = snapshot.offers.filter(item => item.key && !state.seen.has(item.key));
+      for (const item of snapshot.offers) {
+        if (item.identity) state.detectedKeys.add(item.identity);
+      }
+      state.detected = state.detectedKeys.size;
 
-      if (candidates.length) {
-        for (const row of candidates) {
-          if (!state.running || state.offers.size >= state.target) break;
-          await processRow(row);
-          setStatus(
-            `Searching: ${state.offers.size}/${state.target} unique offers · Reviewed: ${state.scanned}`
-          );
-        }
+      const candidate = snapshot.offers.find(item => item.identity && !state.seen.has(item.identity));
+      if (candidate) {
+        await processRow(candidate);
+        setStatus(
+          `Searching: ${state.offers.size}/${state.target} unique offers · ` +
+          `Opened & checked: ${state.scanned} · detected: ${state.detected} · ` +
+          `open failures: ${state.openFailed} · outside time window: ${state.ageSkipped}`
+        );
         continue;
       }
 
@@ -643,12 +670,13 @@ async function scanLoop() {
         state.waitingAtEnd = true;
         setStatus(
           `Current results exhausted: ${state.offers.size}/${state.target} found. ` +
+          `Opened & checked: ${state.scanned} · detected: ${state.detected} · ` +
+          `open failures: ${state.openFailed} · outside time window: ${state.ageSkipped}. ` +
           `Switch your B2P saved search; results will accumulate.`
         );
         await sleep(1400);
       } else {
-        setStatus(`Scrolling B2P offer list · reviewed ${state.scanned} · found ${state.offers.size}/${state.target}`);
-        await sleep(250);
+        await sleep(300);
       }
     } catch (error) {
       setStatus(`Scanner paused: ${error.message}`);
