@@ -1,52 +1,158 @@
 
-const analyzeBtn = document.getElementById("analyzeBtn");
-const analysisStatus = document.getElementById("analysisStatus");
-const scannedCount = document.getElementById("scannedCount");
-const duplicateCount = document.getElementById("duplicateCount");
-const blacklistCount = document.getElementById("blacklistCount");
-const matchedCount = document.getElementById("matchedCount");
-const offersList = document.getElementById("offersList");
-const selectedCount = document.getElementById("selectedCount");
-const selectAllBtn = document.getElementById("selectAllBtn");
-const clearSelectionBtn = document.getElementById("clearSelectionBtn");
-const prepareBtn = document.getElementById("prepareBtn");
-const outreachStatus = document.getElementById("outreachStatus");
+const $ = id => document.getElementById(id);
 
-let results = [];
-let selected = new Set();
-let scanning = false;
+const analyzeBtn = $("analyzeBtn");
+const analysisStatus = $("analysisStatus");
+const scannedCount = $("scannedCount");
+const duplicateCount = $("duplicateCount");
+const blacklistCount = $("blacklistCount");
+const matchedCount = $("matchedCount");
+const offersList = $("offersList");
+const selectedCount = $("selectedCount");
+const selectAllBtn = $("selectAllBtn");
+const clearSelectionBtn = $("clearSelectionBtn");
+const prepareBtn = $("prepareBtn");
+
+let running = false;
+let busy = false;
+let tabId = null;
+
+const state = {
+  scanned: 0,
+  duplicates: 0,
+  blacklisted: 0,
+  contacted: 0,
+  unsuitable: 0,
+  offers: new Map(),
+  seen: new Set(),
+  blacklist: new Set(),
+  selected: new Set(),
+  fingerprint: new Set(),
+  target: 30,
+  timeRange: 30,
+  filterSignature: "",
+  lastActivity: Date.now()
+};
 
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
-function setStatus(message) {
-  analysisStatus.textContent = message;
-}
-
-function updateStats(data = results) {
-  scannedCount.textContent = String(data.length);
-  matchedCount.textContent = String(data.filter(x => x.matched).length);
-  selectedCount.textContent = `${selected.size} selected`;
-
-  selectAllBtn.disabled = !data.some(x => x.matched);
-  clearSelectionBtn.disabled = selected.size === 0;
-  prepareBtn.disabled = selected.size === 0;
+function status(text) {
+  analysisStatus.textContent = text;
 }
 
 function normalize(value) {
   return String(value || "")
     .toLowerCase()
-    .replace(/[^\p{L}\p{N}]+/gu, " ")
-    .trim()
-    .replace(/\s+/g, " ");
+    .replace(/\s+/g, " ")
+    .trim();
 }
 
-function getTimeLimit() {
-  const value = document.getElementById("timeRange").value;
-  return value === "all" ? Infinity : Number(value);
+function updateCounters() {
+  scannedCount.textContent = state.scanned;
+  duplicateCount.textContent = state.duplicates;
+  blacklistCount.textContent = state.blacklisted;
+  matchedCount.textContent = state.offers.size;
+
+  selectedCount.textContent = `${state.selected.size} selected`;
+
+  selectAllBtn.disabled = state.offers.size === 0;
+  clearSelectionBtn.disabled = state.selected.size === 0;
+  prepareBtn.disabled = state.selected.size === 0;
 }
 
-function getOfferLimit() {
-  return Number(document.getElementById("offerLimit").value) || 30;
+function render() {
+  offersList.replaceChildren();
+
+  if (!state.offers.size) {
+    const empty = document.createElement("div");
+    empty.className = "empty-state";
+    empty.innerHTML = `
+      <div class="empty-icon">⌕</div>
+      <strong>No suitable offers found yet</strong>
+      <p>LINGO is searching for unique freight opportunities.</p>
+    `;
+    offersList.appendChild(empty);
+    updateCounters();
+    return;
+  }
+
+  for (const offer of state.offers.values()) {
+    const card = document.createElement("div");
+    card.className = "offer-item";
+
+    const heading = document.createElement("div");
+    heading.className = "offer-route";
+    heading.textContent = offer.email || "Email not found";
+
+    const meta = document.createElement("div");
+    meta.className = "offer-meta";
+
+    const details = [
+      offer.company,
+      offer.distance,
+      offer.weight,
+      offer.length,
+      offer.vehicle
+    ].filter(Boolean);
+
+    meta.textContent = details.join(" · ");
+
+    const controls = document.createElement("div");
+    controls.style.cssText =
+      "display:flex;gap:14px;align-items:center;margin-top:12px;flex-wrap:wrap";
+
+    const selectLabel = document.createElement("label");
+    selectLabel.style.cssText =
+      "display:flex;align-items:center;gap:6px;cursor:pointer";
+
+    const select = document.createElement("input");
+    select.type = "checkbox";
+    select.checked = state.selected.has(offer.id);
+
+    select.addEventListener("change", () => {
+      if (select.checked) state.selected.add(offer.id);
+      else state.selected.delete(offer.id);
+      updateCounters();
+    });
+
+    selectLabel.append(select, document.createTextNode("Include"));
+
+    const blockLabel = document.createElement("label");
+    blockLabel.style.cssText =
+      "display:flex;align-items:center;gap:6px;cursor:pointer";
+
+    const block = document.createElement("input");
+    block.type = "checkbox";
+    block.checked = state.blacklist.has(normalize(offer.email));
+
+    block.addEventListener("change", () => {
+      const email = normalize(offer.email);
+      if (!email) return;
+
+      if (block.checked) {
+        state.blacklist.add(email);
+        state.selected.delete(offer.id);
+        chrome.storage.local.set({
+          lingoSpamExBlacklist: [...state.blacklist]
+        });
+      } else {
+        state.blacklist.delete(email);
+        chrome.storage.local.set({
+          lingoSpamExBlacklist: [...state.blacklist]
+        });
+      }
+
+      render();
+    });
+
+    blockLabel.append(block, document.createTextNode("Blacklist"));
+
+    controls.append(selectLabel, blockLabel);
+    card.append(heading, meta, controls);
+    offersList.appendChild(card);
+  }
+
+  updateCounters();
 }
 
 async function getActiveB2PTab() {
@@ -58,692 +164,467 @@ async function getActiveB2PTab() {
   const tab = tabs[0];
 
   if (!tab?.id || !tab.url?.startsWith("https://app.b2pweb.com/")) {
-    throw new Error("Открой B2P и страницу результатов поиска.");
+    throw new Error("Open your B2P search results page first.");
   }
 
   return tab;
 }
 
-async function getLocalData() {
-  const data = await chrome.storage.local.get([
-    "history",
-    "blockedEmails",
-    "lingoSpamExBlacklist",
-    "lingoSpamExSeen"
-  ]);
+async function pageAction(action, data = {}) {
+  const result = await chrome.scripting.executeScript({
+    target: { tabId },
+    args: [action, data],
+    func: async (action, data) => {
+      const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
-  const history = data.history || {};
-  const blocked = new Set();
+      const visible = element => {
+        if (!element || !element.isConnected) return false;
+        const rect = element.getBoundingClientRect();
+        const style = getComputedStyle(element);
+        return rect.width > 0 &&
+          rect.height > 0 &&
+          style.display !== "none" &&
+          style.visibility !== "hidden" &&
+          Number(style.opacity) !== 0;
+      };
 
-  const addEmails = value => {
-    if (Array.isArray(value)) {
-      value.forEach(x => blocked.add(String(x).trim().toLowerCase()));
-    } else if (value && typeof value === "object") {
-      Object.keys(value).forEach(x => blocked.add(x.trim().toLowerCase()));
-    }
-  };
+      const clean = value =>
+        String(value || "").replace(/\s+/g, " ").trim();
 
-  addEmails(data.blockedEmails);
-  addEmails(data.lingoSpamExBlacklist);
-  addEmails(history.blocked);
-  addEmails(history.blockedEmails);
+      const selectors = [
+        ".virtual-items .b2p-table-lin-sep",
+        ".ba-search-offerList-showDetail"
+      ];
 
-  return {
-    blocked,
-    offers: history.offers || {},
-    seen: new Set(data.lingoSpamExSeen || [])
-  };
-}
-
-/*
- * This function runs inside the B2P tab.
- * All helpers are intentionally self-contained because
- * Chrome serializes this function before executing it.
- */
-async function scanB2PPage(config) {
-  const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
-
-  const visible = element => {
-    if (!element || !element.isConnected) return false;
-
-    const rect = element.getBoundingClientRect();
-    const style = getComputedStyle(element);
-
-    return rect.width > 0 &&
-      rect.height > 0 &&
-      style.display !== "none" &&
-      style.visibility !== "hidden" &&
-      Number(style.opacity) !== 0;
-  };
-
-  const clean = value => String(value || "")
-    .replace(/\s+/g, " ")
-    .trim();
-
-  const normalize = value => clean(value)
-    .toLowerCase()
-    .replace(/[^\p{L}\p{N}]+/gu, " ")
-    .trim();
-
-  const getRows = () => {
-    const selectors = [
-      ".virtual-items .b2p-table-lin-sep",
-      "div.ba-search-offerList-showDetail"
-    ];
-
-    const found = new Set();
-
-    for (const selector of selectors) {
-      document.querySelectorAll(selector).forEach(row => {
-        if (visible(row)) found.add(row);
-      });
-    }
-
-    return [...found];
-  };
-
-  const getOfferId = () => {
-    return location.pathname.match(/\/offer\/([^/]+)/)?.[1] || "";
-  };
-
-  const getScroller = () => {
-    const list = document.querySelector(".virtual-items");
-    if (!list) return document.scrollingElement;
-
-    let node = list.parentElement;
-
-    while (node && node !== document.body) {
-      const style = getComputedStyle(node);
-      const scrollable = /(auto|scroll)/.test(
-        style.overflowY + style.overflow
-      );
-
-      if (scrollable && node.scrollHeight > node.clientHeight + 20) {
-        return node;
-      }
-
-      node = node.parentElement;
-    }
-
-    return document.scrollingElement;
-  };
-
-  const getRowData = row => {
-    const text = clean(row.innerText);
-    const cells = [...row.children].map(x => clean(x.innerText));
-
-    const links = [...row.querySelectorAll("a[href]")];
-    let id = "";
-
-    for (const link of links) {
-      const match = link.href.match(/\/offer\/([^/?#]+)/);
-      if (match) {
-        id = match[1];
-        break;
-      }
-    }
-
-    if (!id) {
-      for (const attr of ["data-id", "data-offer-id", "id"]) {
-        const value = row.getAttribute(attr);
-        if (value && /\d/.test(value)) {
-          id = value;
-          break;
+      const getRows = () => {
+        for (const selector of selectors) {
+          const rows = [...document.querySelectorAll(selector)].filter(visible);
+          if (rows.length) return rows;
         }
-      }
-    }
+        return [];
+      };
 
-    const ageText = cells[cells.length - 1] || text.slice(-60);
+      const getId = row => {
+        const link = row.querySelector('a[href*="/offer/"]');
+        const url = link?.getAttribute("href") || "";
+        const match = url.match(/\/offer\/([^/?#]+)/);
+        if (match) return match[1];
 
-    let ageMinutes = null;
-    const age = ageText.toLowerCase();
+        const text = clean(row.innerText);
+        const textMatch = text.match(/\b20\d{12,14}\b/);
+        return textMatch?.[0] || "";
+      };
 
-    if (/\b(just now|now|maintenant|à l'instant|teraz|przed chwilą)\b/.test(age)) {
-      ageMinutes = 0;
-    } else {
-      const match = age.match(
-        /(\d+)\s*(seconds?|secs?|s|minutes?|mins?|m|hours?|hrs?|h|days?|d)\b/i
-      );
-
-      if (match) {
-        const amount = Number(match[1]);
-        const unit = match[2].toLowerCase();
-
-        if (/^(s|sec|second)/.test(unit)) ageMinutes = amount / 60;
-        else if (/^(m|min|minute)/.test(unit)) ageMinutes = amount;
-        else if (/^(h|hr|hour)/.test(unit)) ageMinutes = amount * 60;
-        else ageMinutes = amount * 1440;
-      }
-    }
-
-    const withoutAge = normalize(text.replace(ageText, ""));
-    const fingerprint = withoutAge.slice(0, 500);
-
-    const emails = [
-      ...new Set(
-        [...row.querySelectorAll('a[href^="mailto:"]')]
-          .map(a => a.getAttribute("href").slice(7).split("?")[0].toLowerCase())
-      )
-    ];
-
-    return {
-      id,
-      text,
-      cells,
-      ageText,
-      ageMinutes,
-      fingerprint,
-      key: id ? `id:${id}` : `row:${fingerprint}`,
-      emails
-    };
-  };
-
-  const getVisibleEmail = () => {
-    const links = [...document.querySelectorAll('a[href^="mailto:"]')]
-      .filter(visible);
-
-    const candidates = links.map(link => {
-      const email = link.getAttribute("href")
-        .slice(7)
-        .split("?")[0]
-        .trim()
-        .toLowerCase();
-
-      let node = link;
-      let panelText = "";
-
-      for (let i = 0; i < 10 && node; i++) {
-        const text = clean(node.innerText);
-
-        if (
-          text.includes(email) &&
-          text.length >= 30 &&
-          text.length <= 10000
-        ) {
-          panelText = text;
+      const findScrollContainer = element => {
+        let node = element;
+        while (node && node !== document.body) {
+          const style = getComputedStyle(node);
+          if (
+            /(auto|scroll)/.test(style.overflowY) &&
+            node.scrollHeight > node.clientHeight + 20
+          ) return node;
+          node = node.parentElement;
         }
+        return document.scrollingElement || document.documentElement;
+      };
 
-        const className = String(node.className || "");
+      if (action === "snapshot") {
+        const rows = getRows();
+        const offers = rows.map(row => ({
+          id: getId(row),
+          text: clean(row.innerText).slice(0, 1800)
+        })).filter(x => x.id);
 
-        if (
-          text.includes(email) &&
-          (
-            className.includes("bg-theme-component-background") ||
-            className.includes("b2p-padding")
-          )
-        ) {
-          panelText = text;
-          break;
-        }
-
-        node = node.parentElement;
-      }
-
-      return { email, panelText };
-    });
-
-    return candidates.find(x => x.panelText) || candidates[0] || null;
-  };
-
-  const getPhone = text => {
-    const matches = text.match(
-      /(?:\+\d{1,3}[\s().-]*)?(?:\d[\s().-]*){7,15}/g
-    ) || [];
-
-    return matches
-      .map(x => clean(x))
-      .find(x => x.replace(/\D/g, "").length >= 8) || "";
-  };
-
-  const getCargo = text => {
-    const weight = text.match(/\b\d+(?:[.,]\d+)?\s*t(?:onnes?)?\b/i)?.[0] || "";
-    const length = text.match(/\b\d+(?:[.,]\d+)?\s*m\b/i)?.[0] || "";
-
-    const vehicle = text.match(
-      /\b(tautliner|taut|curtain(?:sider)?|mega|van|frigo|reefer|refrigerated|flatbed|flat|tanker|container|tipper)\b/i
-    )?.[0] || "";
-
-    return { weight, length, vehicle };
-  };
-
-  const findRow = async (key, scroller) => {
-    const maxSteps = 80;
-
-    for (let step = 0; step < maxSteps; step++) {
-      const row = getRows()
-        .find(item => getRowData(item).key === key);
-
-      if (row) return row;
-
-      const before = scroller.scrollTop;
-      const amount = Math.max(250, scroller.clientHeight * 0.75);
-
-      scroller.scrollTop = Math.min(
-        scroller.scrollHeight,
-        before + amount
-      );
-
-      await sleep(180);
-
-      if (scroller.scrollTop === before) break;
-    }
-
-    return null;
-  };
-
-  const getPanelSignature = () => {
-    const item = getVisibleEmail();
-    return item
-      ? `${item.email}|${item.panelText.slice(0, 500)}`
-      : "";
-  };
-
-  const readDetails = async (candidate, previousId, previousSignature) => {
-    const started = Date.now();
-
-    while (Date.now() - started < 7000) {
-      await sleep(150);
-
-      const currentId = getOfferId();
-      const emailInfo = getVisibleEmail();
-      const signature = getPanelSignature();
-
-      const idChanged = currentId && currentId !== previousId;
-      const panelChanged = signature && signature !== previousSignature;
-
-      if ((idChanged || panelChanged) && emailInfo?.email) {
-        const text = emailInfo.panelText || "";
-        const cargo = getCargo(text);
+        const container = rows.length
+          ? findScrollContainer(rows[0])
+          : document.scrollingElement;
 
         return {
-          success: true,
-          id: currentId || candidate.id,
-          email: emailInfo.email,
-          phone: getPhone(text),
-          details: text,
-          cargo,
-          signature
+          offers,
+          total: rows.length,
+          scrollTop: container?.scrollTop || 0,
+          scrollHeight: container?.scrollHeight || 0,
+          clientHeight: container?.clientHeight || 0,
+          page: location.href,
+          title: document.title
         };
       }
-    }
 
-    return {
-      success: false,
-      id: getOfferId() || candidate.id,
-      message: "Правая панель не подтвердила новую оферту или контакт не найден."
-    };
-  };
+      if (action === "open") {
+        const rows = getRows();
+        const row = rows.find(item => getId(item) === data.id);
 
-  const scroller = getScroller();
-  const originalScroll = scroller.scrollTop;
+        if (!row) return { success: false, reason: "row_missing" };
 
-  scroller.scrollTop = 0;
-  await sleep(250);
+        row.scrollIntoView({ block: "center", behavior: "instant" });
 
-  const candidates = [];
-  const fingerprints = new Set();
-  const duplicates = [];
-  const tooOld = [];
-  const unknownAge = [];
+        const beforeUrl = location.pathname;
+        row.click();
 
-  const maxSteps = 80;
-  const maxCandidates = config.limit;
-  const timeLimit = config.timeLimit;
+        const started = Date.now();
 
-  for (let step = 0; step < maxSteps; step++) {
-    const rows = getRows();
+        while (Date.now() - started < 7500) {
+          await sleep(180);
 
-    for (const row of rows) {
-      const item = getRowData(row);
+          const currentId =
+            location.pathname.match(/\/offer\/([^/]+)/)?.[1] || "";
 
-      if (!item.text || !item.fingerprint) continue;
+          const panel = document.querySelector(
+            ".b2p-padding.h-full.shrink-0.pt-2.md\\:pt-5.w-80"
+          );
 
-      if (fingerprints.has(item.fingerprint)) {
-        duplicates.push(item);
-        continue;
+          const panelText = clean(panel?.innerText);
+          const emailMatches = panelText.match(
+            /[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g
+          ) || [];
+
+          if (
+            panelText &&
+            emailMatches.length &&
+            (currentId === data.id || location.pathname !== beforeUrl)
+          ) {
+            return {
+              success: true,
+              id: currentId || data.id,
+              panelText,
+              email: [...new Set(emailMatches)][0],
+              url: location.href
+            };
+          }
+        }
+
+        // Fallback: inspect the visible right-hand panel.
+        const panel = document.querySelector(
+          ".b2p-padding.h-full.shrink-0.pt-2.md\\:pt-5.w-80"
+        );
+
+        const panelText = clean(panel?.innerText);
+        const email = panelText.match(
+          /[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/
+        )?.[0] || "";
+
+        return {
+          success: !!email,
+          id: location.pathname.match(/\/offer\/([^/]+)/)?.[1] || data.id,
+          panelText,
+          email,
+          url: location.href
+        };
       }
 
-      fingerprints.add(item.fingerprint);
+      if (action === "scroll") {
+        const rows = getRows();
+        const container = rows.length
+          ? findScrollContainer(rows[0])
+          : document.scrollingElement;
 
-      if (item.ageMinutes !== null && item.ageMinutes > timeLimit) {
-        tooOld.push(item);
-        continue;
+        const before = container.scrollTop;
+        const step = Math.max(300, Math.floor(container.clientHeight * 0.8));
+
+        container.scrollTop = Math.min(
+          container.scrollTop + step,
+          container.scrollHeight
+        );
+
+        await sleep(650);
+
+        return {
+          before,
+          after: container.scrollTop,
+          height: container.scrollHeight,
+          client: container.clientHeight,
+          atBottom:
+            container.scrollTop + container.clientHeight >=
+            container.scrollHeight - 8
+        };
       }
 
-      if (item.ageMinutes === null) {
-        unknownAge.push(item);
-      }
-
-      candidates.push(item);
-
-      if (candidates.length >= maxCandidates) break;
+      return null;
     }
-
-    if (candidates.length >= maxCandidates) break;
-
-    const before = scroller.scrollTop;
-    const amount = Math.max(250, scroller.clientHeight * 0.75);
-
-    scroller.scrollTop = Math.min(
-      scroller.scrollHeight,
-      before + amount
-    );
-
-    await sleep(180);
-
-    if (scroller.scrollTop === before) break;
-  }
-
-  scroller.scrollTop = 0;
-  await sleep(200);
-
-  const inspected = [];
-
-  for (let index = 0; index < candidates.length; index++) {
-    const candidate = candidates[index];
-
-    const row = await findRow(candidate.key, scroller);
-
-    if (!row) {
-      inspected.push({
-        ...candidate,
-        success: false,
-        message: "Строка больше не найдена в текущем списке."
-      });
-      continue;
-    }
-
-    const previousId = getOfferId();
-    const previousSignature = getPanelSignature();
-
-    row.scrollIntoView({
-      block: "center",
-      behavior: "instant"
-    });
-
-    await sleep(100);
-
-    const clickTarget = row.children[1] || row;
-    clickTarget.click();
-
-    const details = await readDetails(
-      candidate,
-      previousId,
-      previousSignature
-    );
-
-    inspected.push({
-      ...candidate,
-      ...details
-    });
-
-    if (config.progress) {
-      config.progress(index + 1, candidates.length);
-    }
-  }
-
-  scroller.scrollTop = originalScroll;
-
-  return {
-    success: true,
-    inspected,
-    duplicates: duplicates.length,
-    tooOld: tooOld.length,
-    unknownAge: unknownAge.length,
-    visibleRows: getRows().length,
-    totalCandidates: candidates.length
-  };
-}
-
-function createCard(item, index) {
-  const card = document.createElement("div");
-  card.className = "offer-item";
-
-  const heading = document.createElement("div");
-  heading.className = "offer-route";
-  heading.textContent = item.email
-    ? item.email
-    : "Контакт не найден";
-
-  const meta = document.createElement("div");
-  meta.className = "offer-meta";
-  meta.style.whiteSpace = "pre-wrap";
-
-  const lines = [
-    `Оферта: ${item.id || "ID не определён"}`,
-    `Возраст: ${item.ageText || "не распознан"}`,
-    `Маршрут / строка: ${item.text}`,
-    item.phone ? `Телефон: ${item.phone}` : "",
-    item.cargo?.vehicle ? `Тип машины: ${item.cargo.vehicle}` : "",
-    item.cargo?.weight ? `Вес: ${item.cargo.weight}` : "",
-    item.cargo?.length ? `Длина: ${item.cargo.length}` : "",
-    item.message || "",
-    item.details ? `\nДЕТАЛИ ПАНЕЛИ:\n${item.details.slice(0, 1200)}` : ""
-  ].filter(Boolean);
-
-  meta.textContent = lines.join("\n");
-
-  const controls = document.createElement("div");
-  controls.className = "selection-actions";
-
-  const label = document.createElement("label");
-  label.style.display = "flex";
-  label.style.alignItems = "center";
-  label.style.gap = "8px";
-
-  const checkbox = document.createElement("input");
-  checkbox.type = "checkbox";
-  checkbox.checked = selected.has(index);
-  checkbox.disabled = !item.matched;
-
-  checkbox.addEventListener("change", () => {
-    if (checkbox.checked) selected.add(index);
-    else selected.delete(index);
-
-    updateStats();
   });
 
-  const labelText = document.createElement("span");
-  labelText.textContent = item.matched
-    ? "Включить в выбранные"
-    : "Не прошла проверку";
-
-  label.append(checkbox, labelText);
-  controls.appendChild(label);
-
-  card.append(heading, meta, controls);
-
-  return card;
+  return result?.[0]?.result;
 }
 
-function displayResults() {
-  offersList.replaceChildren();
+function parseAge(text) {
+  const value = normalize(text);
 
-  if (!results.length) {
-    const empty = document.createElement("div");
-    empty.className = "empty-state";
-    empty.textContent = "Подходящие оферты не найдены.";
-    offersList.appendChild(empty);
-    updateStats();
+  let match = value.match(/il y a\s*(\d+)\s*(min|minute|minutes|h|heure|heures|jour|jours)/);
+
+  if (match) {
+    const n = Number(match[1]);
+    if (/min|minute/.test(match[2])) return n;
+    if (/h|heure/.test(match[2])) return n * 60;
+    return n * 1440;
+  }
+
+  match = value.match(/(\d+)\s*(min|minutes|h|heures)\s*ago/);
+  if (match) {
+    const n = Number(match[1]);
+    return /min/.test(match[2]) ? n : n * 60;
+  }
+
+  return null;
+}
+
+function parseOffer(row, detail) {
+  const text = row.text || "";
+  const panel = detail.panelText || "";
+  const email = normalize(detail.email);
+
+  const companyMatch = panel.match(
+    /(?:^|\s)([A-Z][A-Z0-9 &.'-]{2,}(?:COMPIEGNE|ORLEANS|AMIENS|DAX|ALSACE|ESSONNE|VAL D'OISE|HERBERT|TOULOUSE|FRANCE)?)(?=\s+[A-Z][a-z])/ 
+  );
+
+  const company =
+    companyMatch?.[1]?.trim() ||
+    panel.split(/\s+/).slice(0, 4).join(" ");
+
+  const distance = text.match(/\b\d{2,4}\s*km\b/i)?.[0] || "";
+  const weight = text.match(/\b\d+(?:[.,]\d+)?\s*T\b/i)?.[0] || "";
+  const length = text.match(/\b\d+(?:[.,]\d+)?\s*m\b/i)?.[0] || "";
+
+  const vehicleMatch = text.match(
+    /\b(Tautliner|Taut|Tous|Fourg|Fourgon|Frigo|Reefer|Flatbed|Mega|Benne|Tanker|Container|Van)\b/i
+  );
+
+  const routeParts = text.match(
+    /\b\d{2,3},\s*[A-ZÀ-Ü][A-ZÀ-Ü -]{2,}/g
+  ) || [];
+
+  const destination = routeParts.length
+    ? normalize(routeParts[routeParts.length - 1])
+    : "";
+
+  const age = parseAge(text);
+
+  return {
+    id: row.id,
+    email,
+    company: company || "Company not identified",
+    distance,
+    weight,
+    length,
+    vehicle: vehicleMatch?.[0] || "",
+    destination,
+    age,
+    raw: text,
+    panel
+  };
+}
+
+function isTooOld(offer) {
+  if (state.timeRange === "all") return false;
+  if (offer.age === null) return false;
+  return offer.age > Number(state.timeRange);
+}
+
+function duplicateKey(offer) {
+  return [
+    offer.email,
+    offer.destination,
+    offer.weight,
+    offer.length,
+    offer.vehicle
+  ].map(normalize).join("|");
+}
+
+function isLikelySameOrder(offer) {
+  const key = duplicateKey(offer);
+  if (!offer.email || !offer.destination) return false;
+
+  for (const existing of state.offers.values()) {
+    if (
+      existing.email === offer.email &&
+      existing.destination === offer.destination &&
+      existing.age !== null &&
+      offer.age !== null &&
+      Math.abs(existing.age - offer.age) <= 1
+    ) {
+      return true;
+    }
+  }
+
+  return state.fingerprint.has(key);
+}
+
+async function loadBlacklist() {
+  const stored = await chrome.storage.local.get("lingoSpamExBlacklist");
+  state.blacklist = new Set(
+    (stored.lingoSpamExBlacklist || []).map(normalize)
+  );
+}
+
+function addOffer(offer) {
+  if (!offer.email) {
+    state.unsuitable++;
+    return false;
+  }
+
+  if (state.blacklist.has(offer.email)) {
+    state.blacklisted++;
+    return false;
+  }
+
+  if (isLikelySameOrder(offer)) {
+    state.duplicates++;
+    return false;
+  }
+
+  const key = duplicateKey(offer);
+  state.fingerprint.add(key);
+  state.offers.set(offer.id, offer);
+
+  // Automatically include all new matched offers.
+  state.selected.add(offer.id);
+
+  return true;
+}
+
+async function processRow(row) {
+  if (state.seen.has(row.id)) return;
+
+  state.seen.add(row.id);
+  state.scanned++;
+
+  if (isTooOld({ age: parseAge(row.text) })) {
+    state.unsuitable++;
+    updateCounters();
     return;
   }
 
-  results.forEach((item, index) => {
-    offersList.appendChild(createCard(item, index));
-  });
+  const result = await pageAction("open", { id: row.id });
 
-  updateStats();
-}
+  if (!result?.success || result.id !== row.id) {
+    state.unsuitable++;
+    updateCounters();
+    return;
+  }
 
-async function analyze() {
-  if (scanning) return;
+  const offer = parseOffer(row, result);
 
-  scanning = true;
-  analyzeBtn.disabled = true;
-  analyzeBtn.textContent = "Analyzing...";
-
-  results = [];
-  selected.clear();
-  offersList.replaceChildren();
-
-  scannedCount.textContent = "0";
-  duplicateCount.textContent = "0";
-  blacklistCount.textContent = "0";
-  matchedCount.textContent = "0";
-  selectedCount.textContent = "0 selected";
-
-  selectAllBtn.disabled = true;
-  clearSelectionBtn.disabled = true;
-  prepareBtn.disabled = true;
-
-  try {
-    setStatus("Подключаемся к B2P...");
-
-    const tab = await getActiveB2PTab();
-    const local = await getLocalData();
-
-    const config = {
-      limit: getOfferLimit(),
-      timeLimit: getTimeLimit()
-    };
-
-    setStatus("Быстро сканируем список и отбираем кандидатов...");
-
-    const execution = await chrome.scripting.executeScript({
-      target: { tabId: tab.id },
-      func: scanB2PPage,
-      args: [config]
-    });
-
-    const pageResult = execution?.[0]?.result;
-
-    if (!pageResult?.success) {
-      throw new Error("Не удалось получить результаты сканирования B2P.");
-    }
-
-    duplicateCount.textContent = String(pageResult.duplicates);
-
-    const inspected = pageResult.inspected || [];
-    const output = [];
-    let blockedCount = 0;
-
-    for (const item of inspected) {
-      const email = String(item.email || "").trim().toLowerCase();
-
-      const isBlocked = email && local.blocked.has(email);
-
-      const alreadySeen =
-        (item.id && local.seen.has(`id:${item.id}`)) ||
-        (item.fingerprint && local.seen.has(`row:${item.fingerprint}`));
-
-      const historyMatch = item.id && local.offers[item.id];
-
-      const matched = Boolean(
-        item.success &&
-        email &&
-        !isBlocked &&
-        !alreadySeen &&
-        !historyMatch
-      );
-
-      if (isBlocked) blockedCount++;
-
-      output.push({
-        ...item,
-        email,
-        matched,
-        reason: !item.success
-          ? item.message
-          : isBlocked
-            ? "Контакт находится в чёрном списке."
-            : alreadySeen
-              ? "Эта оферта уже анализировалась."
-              : historyMatch
-                ? "Оферта уже присутствует в истории."
-                : !email
-                  ? "Не удалось определить email."
-                  : "Подходит для ручной проверки."
-      });
-    }
-
-    results = output;
-
-    blacklistCount.textContent = String(blockedCount);
-
-    scannedCount.textContent = String(
-      inspected.filter(x => x.success).length
-    );
-
-    matchedCount.textContent = String(
-      results.filter(x => x.matched).length
-    );
-
-    const seen = new Set(local.seen);
-
-    for (const item of inspected) {
-      if (item.id) seen.add(`id:${item.id}`);
-      if (item.fingerprint) seen.add(`row:${item.fingerprint}`);
-    }
-
-    await chrome.storage.local.set({
-      lingoSpamExSeen: [...seen].slice(-1000)
-    });
-
-    displayResults();
-
-    const unknownMessage = pageResult.unknownAge
-      ? ` Не распознано время у ${pageResult.unknownAge} строк.`
-      : "";
-
-    setStatus(
-      `Проверено: ${inspected.length}. ` +
-      `Дубли: ${pageResult.duplicates}. ` +
-      `Слишком старые: ${pageResult.tooOld}. ` +
-      `Подходящие: ${results.filter(x => x.matched).length}.` +
-      unknownMessage
-    );
-
-    outreachStatus.textContent =
-      "Выбери подходящие оферты для следующего этапа проверки.";
-  } catch (error) {
-    console.error("LINGO SpamEX:", error);
-    setStatus(error.message || "Ошибка анализа.");
-  } finally {
-    scanning = false;
-    analyzeBtn.disabled = false;
-    analyzeBtn.textContent = "Start analysis";
-    updateStats();
+  if (addOffer(offer)) {
+    render();
+  } else {
+    updateCounters();
   }
 }
 
-analyzeBtn.addEventListener("click", analyze);
+async function scanLoop() {
+  while (running) {
+    if (state.offers.size >= state.target) {
+      running = false;
+      status(`Target reached: ${state.offers.size} suitable offers found.`);
+      break;
+    }
+
+    try {
+      const snapshot = await pageAction("snapshot");
+
+      if (!snapshot) {
+        await sleep(1500);
+        continue;
+      }
+
+      const signature = snapshot.page;
+      if (signature !== state.filterSignature) {
+        state.filterSignature = signature;
+      }
+
+      const candidates = snapshot.offers.filter(
+        offer => !state.seen.has(offer.id)
+      );
+
+      if (candidates.length) {
+        for (const row of candidates) {
+          if (!running || state.offers.size >= state.target) break;
+          await processRow(row);
+          status(
+            `Searching: ${state.offers.size}/${state.target} suitable offers. ` +
+            `Reviewed: ${state.scanned}.`
+          );
+        }
+        state.lastActivity = Date.now();
+        continue;
+      }
+
+      const scroll = await pageAction("scroll");
+
+      if (
+        scroll &&
+        scroll.after === scroll.before &&
+        scroll.atBottom
+      ) {
+        status(
+          `Reached the end of current results. ` +
+          `${state.offers.size}/${state.target} found. Waiting for new offers or a filter change.`
+        );
+        await sleep(2500);
+      } else {
+        await sleep(500);
+      }
+    } catch (error) {
+      status(`Scanner paused: ${error.message}`);
+      await sleep(2000);
+    }
+  }
+
+  busy = false;
+  analyzeBtn.disabled = false;
+  analyzeBtn.textContent = "Start analysis";
+  updateCounters();
+}
+
+async function start() {
+  if (running) {
+    running = false;
+    status("Stopping scanner...");
+    analyzeBtn.textContent = "Stopping...";
+    analyzeBtn.disabled = true;
+    return;
+  }
+
+  try {
+    const tab = await getActiveB2PTab();
+    tabId = tab.id;
+
+    state.target = Number($("offerLimit").value);
+    state.timeRange = $("timeRange").value;
+
+    await loadBlacklist();
+
+    running = true;
+    busy = true;
+
+    analyzeBtn.textContent = "Stop analysis";
+    status(`Searching for ${state.target} suitable unique offers...`);
+
+    scanLoop();
+  } catch (error) {
+    status(error.message);
+  }
+}
+
+analyzeBtn.addEventListener("click", start);
 
 selectAllBtn.addEventListener("click", () => {
-  results.forEach((item, index) => {
-    if (item.matched) selected.add(index);
-  });
-
-  displayResults();
+  for (const id of state.offers.keys()) state.selected.add(id);
+  render();
 });
 
 clearSelectionBtn.addEventListener("click", () => {
-  selected.clear();
-  displayResults();
+  state.selected.clear();
+  render();
 });
 
 prepareBtn.addEventListener("click", () => {
-  const chosen = [...selected]
-    .map(index => results[index])
-    .filter(item => item?.matched);
-
-  if (!chosen.length) {
-    outreachStatus.textContent = "Нет выбранных подходящих оферт.";
-    return;
-  }
-
-  outreachStatus.textContent =
-    `Выбрано ${chosen.length} оферт. ` +
-    "Проверка результатов завершена. Подготовка индивидуальных сообщений будет подключена следующим этапом.";
+  status(
+    `${state.selected.size} offers selected. ` +
+    `Individual review and message preparation will be the next stage.`
+  );
 });
 
-updateStats();
+(async () => {
+  await loadBlacklist();
+  updateCounters();
+})();
