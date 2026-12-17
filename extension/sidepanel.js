@@ -174,254 +174,282 @@ async function getActiveB2PTab() {
   return tab;
 }
 
+/*
+ * This function runs inside the user's already-open B2P tab.
+ * It reads only visible result rows and the visible offer detail panel.
+ */
 async function pageAction(action, data = {}) {
   const injected = await chrome.scripting.executeScript({
     target: { tabId: state.tabId },
     args: [action, data],
     func: async (action, data) => {
       const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
-      const tidy = value => String(value || "").replace(/\u00a0/g, " ").replace(/\s+/g, " ").trim();
+      const clean = s => (s || "").replace(/\s+/g, " ").trim();
+      const visible = el => !!el && el.isConnected && el.getClientRects().length > 0;
+      const selector = ".virtual-items .b2p-table-lin-sep.grow.flex.overflow-hidden";
 
-      const visible = el => {
-        if (!el || !el.isConnected) return false;
-        const r = el.getBoundingClientRect();
-        const s = getComputedStyle(el);
-        return r.width > 0 && r.height > 0 &&
-          s.display !== "none" &&
-          s.visibility !== "hidden" &&
-          Number(s.opacity) !== 0;
-      };
+      function rows() {
+        return [...document.querySelectorAll(selector)].flatMap(el => {
+          const cols = [...el.children];
+          if (cols.length < 5 || !visible(el)) return [];
 
-      const selectors = [
-        "div.ba-search-offerList-showDetail",
-        ".virtual-items .b2p-table-lin-sep.grow\\.flex.overflow-hidden",
-        ".virtual-items .b2p-table-lin-sep"
-      ];
+          const route = cols.slice(1, 3).map(c => {
+            const flag = c.querySelector('img[src*="/assets/flags/"]');
+            const code = flag?.getAttribute("src")?.match(/\/flags\/([a-z]{2})\.svg/i)?.[1];
+            return code ? code.toUpperCase() + " " + clean(c.innerText) : "";
+          });
 
-      const rows = () => {
-        for (const selector of selectors) {
-          const found = [...document.querySelectorAll(selector)].filter(visible);
-          if (found.length) return found;
+          const company = clean(cols[4].firstElementChild?.innerText);
+          const age = clean(cols[4].lastElementChild?.innerText);
+          if (!route.every(Boolean) || !company) return [];
+
+          const params = clean(cols[3].innerText);
+          const key = JSON.stringify([company, ...route, params]);
+          const distance = params.match(/\b\d+(?:[.,]\d+)?\s*km\b/i)?.[0] || "";
+
+          return [{
+            el,
+            key,
+            id: key,
+            company,
+            route,
+            params,
+            distance,
+            age,
+            text: clean(el.innerText).slice(0, 2200)
+          }];
+        });
+      }
+
+      function offerScroller() {
+        const root = document.querySelector(".virtual-items");
+        if (!root) return null;
+        for (let el = root; el && el !== document.body; el = el.parentElement) {
+          const style = getComputedStyle(el);
+          if (/^(auto|scroll|overlay)$/.test(style.overflowY) &&
+              el.clientHeight > 0 && el.scrollHeight > el.clientHeight + 8) return el;
         }
-        return [];
-      };
+        return null;
+      }
 
-      const rowId = row => {
-        const href = row.querySelector('a[href*="/offer/"]')?.getAttribute("href") || "";
-        const fromHref = href.match(/\/offer\/([^/?#]+)/)?.[1];
-        if (fromHref) return fromHref;
-        return tidy(row.innerText).match(/\b20\d{12,14}\b/)?.[0] || "";
-      };
+      function extractDetails() {
+        const links = [...document.querySelectorAll('a[href^="mailto:"]')].filter(visible);
+        const emails = [...new Set(links.map(a =>
+          clean(a.getAttribute("href").slice(7).split("?")[0]).toLowerCase()
+        ))];
 
-      const getPanel = () => {
-        const exact = document.querySelector(".b2p-padding.h-full.shrink-0.pt-2.md\\:pt-5.w-80");
-        if (visible(exact)) return exact;
+        const codes = "FR BE NL DE ES IT PT PL LU AT CH CZ SK HU RO BG HR SI DK SE NO FI EE LV LT GB UK IE GR EL TR".split(" ");
+        const names = {
+          france:"FR", belgium:"BE", belgique:"BE", germany:"DE", allemagne:"DE",
+          netherlands:"NL", "pays-bas":"NL", spain:"ES", espagne:"ES",
+          italy:"IT", italie:"IT", poland:"PL", pologne:"PL", portugal:"PT",
+          luxembourg:"LU", switzerland:"CH", suisse:"CH", austria:"AT", autriche:"AT"
+        };
 
-        const candidates = [...document.querySelectorAll("aside, [role='complementary'], div")]
-          .filter(visible)
-          .filter(el =>
-            el.querySelector("a[href*='mailto:']") ||
-            /[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/.test(el.innerText || "")
-          );
+        const candidates = [];
+        for (const img of document.querySelectorAll('img[src*="/assets/flags/"]')) {
+          if (!visible(img)) continue;
+          const country = img.getAttribute("src")
+            .match(/\/flags\/([a-z]{2})\.svg(?:[?#].*)?$/i)?.[1]?.toUpperCase();
+          if (!country) continue;
 
-        return candidates.sort((a, b) => a.innerText.length - b.innerText.length)[0] || null;
-      };
+          let node = img.parentElement;
+          for (let depth = 0; node && depth < 5; depth++, node = node.parentElement) {
+            if (node.querySelectorAll('img[src*="/assets/flags/"]').length !== 1) break;
+            const text = (node.innerText || "").trim();
+            const match = text.match(/^\s*((?:[A-Z]{1,2}\d[A-Z\d]?\s*\d[A-Z]{2}|\d{2}-\d{3}|\d{4}-\d{3}|\d{3,6}(?:[ -]?[A-Z]{2})?))\s*,\s*([^\n]+)/i);
+            if (!match) continue;
 
-      const scrollContainer = row => {
-        let node = row;
-        while (node && node !== document.body) {
-          const style = getComputedStyle(node);
-          if (/(auto|scroll)/.test(style.overflowY) &&
-              node.scrollHeight > node.clientHeight + 20) {
-            return node;
+            let row = node, position = false;
+            for (let k = 0; row && k < 4; k++, row = row.parentElement) {
+              if (row.querySelectorAll('img[src*="/assets/flags/"]').length !== 1) break;
+              if (row.querySelector('[data-icon="ico-position"]')) {
+                position = true;
+                break;
+              }
+            }
+            if (position || (!text.includes("\n") && /\(\d{2,3}\)\s*$/.test(text))) {
+              candidates.push({
+                address: clean(text),
+                code: country + match[1].replace(/\s+/g, "").toUpperCase(),
+                position
+              });
+            }
+            break;
           }
-          node = node.parentElement;
         }
-        return document.scrollingElement || document.documentElement;
-      };
 
-      if (action === "snapshot") {
-        const currentRows = rows();
-        const offers = currentRows
-          .map(row => ({
-            id: rowId(row),
-            text: tidy(row.innerText).slice(0, 2200)
-          }))
-          .filter(x => x.id);
+        const marked = candidates.filter(x => x.position);
+        const routes = marked.length === 2 ? marked : candidates.length === 2 ? candidates : [];
 
-        const scroller = currentRows.length
-          ? scrollContainer(currentRows[0])
-          : document.scrollingElement;
+        let cargo = null;
+        if (links.length === 1) {
+          let scope = links[0];
+          for (let depth = 0; scope && depth < 12; depth++, scope = scope.parentElement) {
+            if (scope.querySelector(".virtual-items")) break;
+            const lines = (scope.innerText || "").split(/\n+/).map(s => s.trim()).filter(Boolean);
+            if (lines.length > 100) break;
+
+            const weights = lines.filter(s => /^\d+(?:[.,]\d+)?\s*t(?:onnes?)?$/i.test(s));
+            const lengths = lines.filter(s => /^\d+(?:[.,]\d+)?\s*m$/i.test(s));
+            if (weights.length === 1 && lengths.length === 1) {
+              const idx = lines.indexOf(weights[0]);
+              const type = lines[idx - 1] || "";
+              if (type && /^(?:taut(?:liner)?|van|flat(?:bed)?|froz(?:en)?|refrigerated|other|all|box|curtain(?:sider)?|mega|frigo|tanker|container|tipper|reefer)(?:\s*[,/]\s*(?:taut(?:liner)?|van|flat(?:bed)?|froz(?:en)?|refrigerated|other|all|box|curtain(?:sider)?|mega|frigo|tanker|container|tipper|reefer))*$/i.test(type)) {
+                cargo = { type, weight: weights[0], length: lengths[0] };
+              }
+              break;
+            }
+          }
+        }
+
+        const panel = links.length === 1 ? (() => {
+          let area = links[0];
+          for (let i = 0; i < 5 && area; i++) {
+            if (area.innerText?.includes("@") && /\+33\s?\d/.test(area.innerText)) break;
+            area = area.parentElement;
+          }
+          return area;
+        })() : null;
 
         return {
-          offers,
+          emails,
+          routes,
+          candidates: candidates.map(x => x.code),
+          cargo,
+          french: !!panel && /\+33\s?\d/.test(panel.innerText || "") && (panel.innerText || "").length < 1500,
+          url: location.href,
+          panelText: clean(document.querySelector(".b2p-padding.h-full.shrink-0.pt-2.md\\:pt-5.w-80")?.innerText ||
+            links[0]?.closest(".b2p-padding")?.innerText || "")
+        };
+      }
+
+      if (action === "snapshot") {
+        const list = rows();
+        const scroller = offerScroller();
+        return {
+          offers: list.map(({el, ...row}) => row),
           scrollTop: scroller?.scrollTop || 0,
           scrollHeight: scroller?.scrollHeight || 0,
           clientHeight: scroller?.clientHeight || 0,
           page: location.href,
-          firstId: offers[0]?.id || "",
-          lastId: offers[offers.length - 1]?.id || ""
+          firstId: list[0]?.key || "",
+          lastId: list[list.length - 1]?.key || "",
+          rowCount: list.length
         };
       }
 
       if (action === "open") {
-        let row = rows().find(item => rowId(item) === data.id);
-        if (!row) {
-          return { success: false, reason: "row_not_visible", id: data.id };
+        const before = extractDetails();
+        let match = rows().filter(row => row.key === data.key);
+        if (match.length !== 1) {
+          return {
+            success: false,
+            reason: match.length ? "row_ambiguous" : "row_not_visible",
+            key: data.key,
+            matches: match.length
+          };
         }
 
-        const scroller = scrollContainer(row);
-        row.scrollIntoView({ block: "center", behavior: "instant" });
-        await wait(180);
-
-        row = rows().find(item => rowId(item) === data.id);
-        if (!row) {
-          return { success: false, reason: "row_lost_after_scroll", id: data.id };
+        // Match the colleague's working mechanism: click the loading column,
+        // not the whole row and not a guessed nested button.
+        const row = match[0].el;
+        const cols = [...row.children];
+        const clickTarget = cols[1];
+        if (!clickTarget || !visible(clickTarget)) {
+          return { success: false, reason: "loading_column_missing", key: data.key };
         }
 
-        const beforePath = location.pathname;
-        const beforeId = beforePath.match(/\/offer\/([^/]+)/)?.[1] || "";
-        const beforePanel = tidy(getPanel()?.innerText || "");
+        const beforeUrl = location.href;
+        clickTarget.click();
 
-        // Click the offer row itself.
-        if (!visible(row)) {
-          return { success: false, reason: "click_target_missing", id: data.id };
-        }
-
-        row.click();
-
-        // Wait for the detail panel and verify the opened offer.
         for (let attempt = 0; attempt < 56; attempt++) {
           await wait(125);
+          const latest = extractDetails();
+          const urlChanged = location.href !== beforeUrl;
+          const detailChanged =
+            JSON.stringify([latest.routes, latest.emails]) !==
+            JSON.stringify([before.routes, before.emails]);
 
-          const currentId = location.pathname.match(/\/offer\/([^/]+)/)?.[1] || "";
-          const panel = getPanel();
-          const panelText = tidy(panel?.innerText || "");
-
-          const emailAnchor = panel?.querySelector('a[href^="mailto:"]');
-          const anchorEmail = tidy(
-            (emailAnchor?.getAttribute("href") || "")
-              .replace(/^mailto:/i, "")
-              .split(/[?;]/)[0]
-          );
-
-          const emails = [...new Set([
-            ...(anchorEmail ? [anchorEmail] : []),
-            ...(panelText.match(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g) || [])
-          ])];
-
-          const panelChanged = !!panelText && panelText !== beforePanel;
-
-          if (currentId && currentId !== data.id && currentId !== beforeId) {
-            return {
-              success: false,
-              reason: "opened_wrong_offer",
-              id: data.id,
-              actualId: currentId
-            };
-          }
-
-          if (currentId === data.id && panelText && emails.length) {
+          if (latest.routes.length === 2 && latest.emails.length === 1 && detailChanged) {
             return {
               success: true,
-              id: currentId,
-              panelText,
-              panelLines: (panel?.innerText || "")
-                .split(/\r?\n/)
-                .map(tidy)
-                .filter(Boolean),
-              email: emails[0],
-              clickMethod: "row.click",
-              attempts: attempt + 1
-            };
-          }
-
-          if (!currentId && panelChanged && emails.length) {
-            return {
-              success: true,
-              id: data.id,
-              panelText,
-              panelLines: (panel?.innerText || "")
-                .split(/\r?\n/)
-                .map(tidy)
-                .filter(Boolean),
-              email: emails[0],
-              clickMethod: "row.click-panel",
-              attempts: attempt + 1
+              id: data.key,
+              key: data.key,
+              email: latest.emails[0],
+              routes: latest.routes,
+              cargo: latest.cargo,
+              french: latest.french,
+              panelText: latest.panelText,
+              panelLines: (latest.panelText || "").split(/\r?\n/).map(clean).filter(Boolean),
+              url: latest.url,
+              urlChanged,
+              attempts: attempt + 1,
+              clickMethod: "row.children[1].click()"
             };
           }
         }
 
-        const finalId = location.pathname.match(/\/offer\/([^/]+)/)?.[1] || "";
-        const finalPanel = getPanel();
-        const finalText = tidy(finalPanel?.innerText || "");
-        const finalEmail = finalPanel?.querySelector('a[href^="mailto:"]')?.getAttribute("href") || "";
-
+        const final = extractDetails();
         return {
           success: false,
           reason: "detail_not_verified_after_56_polls",
-          id: data.id,
-          actualId: finalId,
-          panelChanged: finalText !== beforePanel,
-          hasEmail: !!finalEmail,
-          scrollTop: scroller?.scrollTop || 0
+          key: data.key,
+          emailCount: final.emails.length,
+          routeCount: final.routes.length,
+          candidates: final.candidates,
+          url: location.href
         };
       }
 
       if (action === "scroll") {
-        const currentRows = rows();
-        const scroller = currentRows.length
-          ? scrollContainer(currentRows[0])
-          : document.scrollingElement;
-
-        if (!scroller) return null;
-
+        const scroller = offerScroller();
+        if (!scroller) {
+          return {
+            before: 0,
+            after: 0,
+            atBottom: true,
+            reason: "offer_scroller_not_found"
+          };
+        }
         const before = scroller.scrollTop;
         const step = Math.max(300, Math.floor(scroller.clientHeight * 0.78));
         scroller.scrollTop = Math.min(before + step, scroller.scrollHeight);
-
         await wait(650);
-
         return {
           before,
           after: scroller.scrollTop,
-          atBottom: scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 8
+          atBottom: scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 8,
+          reason: "virtual_items_scroller"
         };
       }
-
       return null;
     }
   });
-
   return injected?.[0]?.result || null;
 }
 
 function parseAge(text) {
   const value = norm(text);
   let m = value.match(/il y a\s*(\d+)\s*(min|minute|minutes|h|heure|heures|jour|jours)/);
-
   if (m) {
     const n = Number(m[1]);
     if (/min|minute/.test(m[2])) return n;
     if (/h|heure/.test(m[2])) return n * 60;
     return n * 1440;
   }
-
   m = value.match(/(\d+)\s*(min|minutes|h|heures)\s*ago/);
   if (m) return /min/.test(m[2]) ? Number(m[1]) : Number(m[1]) * 60;
-
   return null;
 }
 
 function extractLocations(lines, rowText) {
   const source = [...lines, rowText];
   const found = [];
-
   const postalPatterns = [
     /\b(FR)\s*[- ]?(\d{2,3})\b(?:[ ,/-]+([A-ZÀ-Ü][A-ZÀ-Ü' -]{2,}))?/i,
     /\b([A-Z]{2})\s*[- ]?(\d{4,5})\b(?:[ ,/-]+([A-ZÀ-Ü][A-ZÀ-Ü' -]{2,}))?/i
   ];
-
   for (const line of source) {
     for (const re of postalPatterns) {
       const m = clean(line).match(re);
@@ -430,42 +458,33 @@ function extractLocations(lines, rowText) {
         const code = m[2];
         const city = clean(m[3] || "").replace(/\s+/g, " ");
         const label = `${country} ${code}${city ? " " + city : ""}`.trim();
-
-        if (!found.some(x => norm(x) === norm(label))) {
-          found.push(label);
-        }
+        if (!found.some(x => norm(x) === norm(label))) found.push(label);
       }
     }
   }
-
   return found.slice(0, 2);
 }
 
 function extractGoods(lines, rowText) {
   const labels = /^(goods?|cargo|marchandise|marchandises|produit|produits|commodity|type de marchandise|nature de marchandise)\s*[:\-]\s*(.+)$/i;
-
   for (const line of lines) {
     const m = clean(line).match(labels);
     if (m && m[2].length > 1) return clean(m[2]);
   }
-
   const combined = `${lines.join(" ")} ${rowText}`;
   const labeled = combined.match(/(?:goods?|cargo|marchandise|marchandises|produit|produits|commodity)\s*[:\-]\s*([^|;]{2,90})/i);
-
   if (labeled) return clean(labeled[1]);
-
+  // Use only an explicit cargo-like phrase; do not invent a goods value.
   const candidates = lines.filter(line =>
-    line.length >= 3 &&
-    line.length <= 70 &&
+    line.length >= 3 && line.length <= 70 &&
     !EMAIL_RE.test(line) &&
     !/\b\d+(?:[.,]\d+)?\s*(?:t|kg|m|km)\b/i.test(line) &&
     !/\b(?:FR|DE|PL|BE|NL|ES|IT)\s*[- ]?\d{2,5}\b/i.test(line) &&
     !/^(?:contact|email|telephone|phone|company|societe|société|distance|poids|longueur|vehicle|vehicule)\b/i.test(line)
   );
-
-  return candidates.find(line =>
-    /(?:palette|palettes|carton|cartons|aliment|food|bois|metal|métal|acier|papier|lait|milk|produit|marchandise|machines?|textile|meuble|meubles|vrac|bulk|refriger|frigo)/i.test(line)
-  ) || "";
+  // If the detail panel does not expose a clear goods field, leave it empty:
+  // incomplete records are not deduplicated on a guessed cargo description.
+  return candidates.find(line => /(?:palette|palettes|carton|cartons|aliment|food|bois|metal|métal|acier|papier|lait|milk|produit|marchandise|machines?|textile|meuble|meubles|vrac|bulk|refriger|frigo)/i.test(line)) || "";
 }
 
 function extractSpec(text, regex) {
@@ -473,43 +492,38 @@ function extractSpec(text, regex) {
 }
 
 function parseOffer(row, detail) {
-  const lines = detail.panelLines || [];
-  const panel = detail.panelText || "";
-  const email = norm(detail.email);
+  const routeA = detail.routes?.[0];
+  const routeB = detail.routes?.[1];
+  const cargo = detail.cargo || null;
+  const params = row.params || "";
 
-  const locations = extractLocations(lines, row.text);
-  const loading = locations[0] || "";
-  const unloading = locations[1] || "";
-  const goods = extractGoods(lines, row.text);
-
-  const companyLine = lines.find(line =>
-    /^[A-Z0-9À-Ü&.' -]{3,45}$/.test(line) &&
-    !EMAIL_RE.test(line) &&
-    !/\b(FR|DE|PL|BE|NL|ES|IT)\s*[- ]?\d{2,5}\b/.test(line)
-  );
-
-  const company = companyLine || "Company not identified";
-  const combined = `${row.text} ${panel}`;
-
-  const weight = extractSpec(combined, /\b\d+(?:[.,]\d+)?\s*(?:t|tonnes?|kg)\b/i);
-  const length = extractSpec(combined, /\b\d+(?:[.,]\d+)?\s*m(?:ètres?)?\b/i);
-  const distance = extractSpec(row.text, /\b\d{1,4}\s*km\b/i);
-
-  const vehicleMatch = combined.match(/\b(tautliner|taut|fourgon|fourgonnette|frigo|reefer|flatbed|mega|benne|tanker|container|van|standard trailer|semi-remorque)\b/i);
-  const age = parseAge(row.text);
+  const weight = cargo?.weight || params.match(/\b\d+(?:[.,]\d+)?\s*t\b/i)?.[0] || "";
+  const length = cargo?.length || params.match(/\b\d+(?:[.,]\d+)?\s*m\b/i)?.[0] || "";
+  const vehicle = cargo?.type || "";
+  // The B2P row's fourth column contains the cargo/parameters text.
+  // Strip measurable specs and vehicle labels; retain the remaining goods text.
+  const goods = params
+    .replace(/\b\d+(?:[.,]\d+)?\s*km\b/gi, " ")
+    .replace(/\b\d+(?:[.,]\d+)?\s*(?:t|tonnes?|kg)\b/gi, " ")
+    .replace(/\b\d+(?:[.,]\d+)?\s*m\b/gi, " ")
+    .replace(/\b(tautliner|taut|fourgon|fourgonnette|frigo|reefer|flatbed|mega|benne|tanker|container|van|standard trailer|semi-remorque)\b/gi, " ")
+    .replace(/[|,;·•]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
 
   return {
-    id: row.id,
-    email,
-    company,
-    loading,
-    unloading,
+    id: row.key,
+    key: row.key,
+    email: norm(detail.email),
+    company: row.company || "Company not identified",
+    loading: routeA?.address || row.route?.[0] || "",
+    unloading: routeB?.address || row.route?.[1] || "",
     goods,
     weight,
     length,
-    distance,
-    vehicle: vehicleMatch?.[0] || "",
-    age
+    distance: row.distance || "",
+    vehicle,
+    age: parseAge(row.age || "")
   };
 }
 
@@ -520,42 +534,34 @@ function duplicateKey(offer) {
 
 function isTooOld(row) {
   if (state.timeRange === "all") return false;
-  const age = parseAge(row.text);
+  const age = parseAge(row.age || row.text || "");
   return age !== null && age > Number(state.timeRange);
 }
 
 function addOffer(offer) {
   const email = norm(offer.email);
-
   if (!email) {
     state.unsuitable++;
     return "unsuitable";
   }
-
   if (state.blacklist.has(email)) {
     state.blacklisted++;
     return "blacklisted";
   }
-
   const key = duplicateKey(offer);
-
   if (key && state.duplicateKeys.has(key)) {
     state.duplicates++;
     return "duplicate";
   }
-
   if (key) state.duplicateKeys.add(key);
-
   state.offers.set(offer.id, offer);
   state.selected.add(offer.id);
-
   return "matched";
 }
 
 async function processRow(row) {
-  if (state.seen.has(row.id)) return;
-
-  state.seen.add(row.id);
+  if (state.seen.has(row.key)) return;
+  state.seen.add(row.key);
   state.scanned++;
 
   if (isTooOld(row)) {
@@ -564,23 +570,20 @@ async function processRow(row) {
     return;
   }
 
-  const detail = await pageAction("open", { id: row.id });
-
-  if (!detail?.success || detail.id !== row.id) {
+  const detail = await pageAction("open", { key: row.key });
+  if (!detail?.success || detail.key !== row.key) {
     state.unsuitable++;
     updateStats();
-
     setStatus(
-      `Could not open offer ${row.id}: ${detail?.reason || "unknown reason"}` +
-      `${detail?.actualId ? ` (actual ID: ${detail.actualId})` : ""}.`
+      `Could not verify offer: ${detail?.reason || "unknown reason"}` +
+      `${detail?.matches ? ` (${detail.matches} matching rows)` : ""}` +
+      `${detail?.emailCount !== undefined ? ` · emails ${detail.emailCount}, routes ${detail.routeCount}` : ""}.`
     );
-
     return;
   }
 
   const offer = parseOffer(row, detail);
   const outcome = addOffer(offer);
-
   if (outcome === "matched") renderOffers();
   else updateStats();
 
@@ -599,55 +602,57 @@ async function scanLoop() {
 
     try {
       const snapshot = await pageAction("snapshot");
-
       if (!snapshot) {
-        await sleep(1200);
+        await sleep(1000);
+        continue;
+      }
+
+      if (!snapshot.rowCount) {
+        setStatus("B2P virtual list found, but no matching offer rows. Check that the results list is open.");
+        await sleep(1000);
         continue;
       }
 
       const marker = `${snapshot.firstId}|${snapshot.lastId}`;
-
       if (state.lastFilterMarker && marker !== state.lastFilterMarker && snapshot.scrollTop < 80) {
         state.waitingAtEnd = false;
       }
-
       state.lastFilterMarker = marker;
 
-      const candidates = snapshot.offers.filter(item =>
-        item.id && !state.seen.has(item.id)
-      );
+      const candidates = snapshot.offers.filter(item => item.key && !state.seen.has(item.key));
 
       if (candidates.length) {
         for (const row of candidates) {
           if (!state.running || state.offers.size >= state.target) break;
-
           await processRow(row);
-
           setStatus(
             `Searching: ${state.offers.size}/${state.target} unique offers · Reviewed: ${state.scanned}`
           );
         }
-
         continue;
       }
 
       const scrolled = await pageAction("scroll");
+      if (scrolled?.reason === "offer_scroller_not_found") {
+        setStatus("Could not locate B2P's virtual offer-list scroller. No page-level scrolling will be used.");
+        await sleep(1200);
+        continue;
+      }
 
       if (scrolled && scrolled.atBottom && scrolled.after === scrolled.before) {
         state.waitingAtEnd = true;
-
         setStatus(
           `Current results exhausted: ${state.offers.size}/${state.target} found. ` +
-          `Switch your B2P search filter to continue; results will accumulate.`
+          `Switch your B2P saved search; results will accumulate.`
         );
-
-        await sleep(1800);
+        await sleep(1400);
       } else {
-        await sleep(450);
+        setStatus(`Scrolling B2P offer list · reviewed ${state.scanned} · found ${state.offers.size}/${state.target}`);
+        await sleep(250);
       }
     } catch (error) {
       setStatus(`Scanner paused: ${error.message}`);
-      await sleep(1800);
+      await sleep(1500);
     }
   }
 
@@ -667,11 +672,9 @@ async function startStop() {
 
   try {
     const tab = await getActiveB2PTab();
-
     state.tabId = tab.id;
     state.target = Number($("offerLimit").value);
     state.timeRange = $("timeRange").value;
-
     await loadBlacklist();
 
     if (state.offers.size >= state.target) {
@@ -681,9 +684,7 @@ async function startStop() {
 
     state.running = true;
     $("analyzeBtn").textContent = "Stop analysis";
-
     setStatus(`Searching for ${state.target} unique matching offers…`);
-
     scanLoop();
   } catch (error) {
     setStatus(error.message);
@@ -691,42 +692,32 @@ async function startStop() {
 }
 
 $("analyzeBtn").addEventListener("click", startStop);
-
 $("selectAllBtn").addEventListener("click", () => {
   for (const id of state.offers.keys()) state.selected.add(id);
   renderOffers();
 });
-
 $("clearSelectionBtn").addEventListener("click", () => {
   state.selected.clear();
   renderOffers();
 });
-
 $("addBlacklistBtn").addEventListener("click", async () => {
   const email = norm($("blacklistInput").value);
-
   if (!email || !EMAIL_RE.test(email)) {
     $("blacklistInput").focus();
     return;
   }
-
   state.blacklist.add(email);
   $("blacklistInput").value = "";
-
   await saveBlacklist();
   renderBlacklist();
-
   for (const [id, offer] of state.offers) {
     if (norm(offer.email) === email) state.selected.delete(id);
   }
-
   renderOffers();
 });
-
 $("blacklistInput").addEventListener("keydown", event => {
   if (event.key === "Enter") $("addBlacklistBtn").click();
 });
-
 $("prepareBtn").addEventListener("click", () => {
   $("outreachStatus").textContent =
     `${state.selected.size} unique offers selected. Message preparation and manual review are the next workflow stage.`;
