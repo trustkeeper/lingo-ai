@@ -31,8 +31,11 @@ async function inspectFirstOfferDetails() {
     target: { tabId: tab.id },
     func: async () => {
       const selector = "div.ba-search-offerList-showDetail";
+      const emailRegex = /[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g;
 
       const visible = (element) => {
+        if (!element || !element.isConnected) return false;
+
         const rect = element.getBoundingClientRect();
         const style = getComputedStyle(element);
 
@@ -41,6 +44,21 @@ async function inspectFirstOfferDetails() {
           style.display !== "none" &&
           style.visibility !== "hidden" &&
           Number(style.opacity) !== 0;
+      };
+
+      const getClassName = (element) => {
+        if (typeof element.className === "string") {
+          return element.className.slice(0, 250);
+        }
+
+        return element.getAttribute("class") || "";
+      };
+
+      const getText = (element, maxLength = 3500) => {
+        return (element?.innerText || "")
+          .replace(/\s+/g, " ")
+          .trim()
+          .slice(0, maxLength);
       };
 
       const rows = Array.from(
@@ -54,9 +72,7 @@ async function inspectFirstOfferDetails() {
         };
       }
 
-      const firstOfferText = (rows[0].innerText || "")
-        .replace(/\s+/g, " ")
-        .trim();
+      const firstOfferText = getText(rows[0], 1500);
 
       rows[0].scrollIntoView({
         block: "center",
@@ -65,50 +81,82 @@ async function inspectFirstOfferDetails() {
 
       rows[0].click();
 
-      await new Promise(resolve => setTimeout(resolve, 1000));
+      await new Promise(resolve => setTimeout(resolve, 900));
 
-      const detailSelectors = [
-        '[role="dialog"]',
-        'aside',
-        '[class*="detail"]',
-        '[class*="Detail"]',
-        '[class*="drawer"]',
-        '[class*="Drawer"]',
-        '[class*="panel"]',
-        '[class*="Panel"]'
-      ];
+      // Find visible page elements containing an email address.
+      const emailElements = [];
 
-      const found = new Set();
+      for (const element of document.querySelectorAll("body *")) {
+        if (!visible(element)) continue;
 
-      for (const selector of detailSelectors) {
-        document.querySelectorAll(selector).forEach(element => {
-          if (visible(element)) found.add(element);
+        const text = getText(element, 5000);
+        if (!text || !emailRegex.test(text)) {
+          emailRegex.lastIndex = 0;
+          continue;
+        }
+
+        emailRegex.lastIndex = 0;
+
+        const emails = [...new Set(text.match(emailRegex) || [])];
+
+        emailElements.push({
+          element,
+          text,
+          emails
         });
       }
 
-      const details = Array.from(found)
-        .map(element => {
-          const text = (element.innerText || "")
-            .replace(/\s+/g, " ")
-            .trim();
+      // Prefer the smallest elements containing an email.
+      emailElements.sort((a, b) => a.text.length - b.text.length);
+
+      const emailMatches = emailElements
+        .slice(0, 8)
+        .map(item => {
+          const ancestors = [];
+          let current = item.element;
+
+          for (let level = 0; level < 8 && current; level++) {
+            ancestors.push({
+              level,
+              tag: current.tagName?.toLowerCase() || "",
+              id: current.id || "",
+              className: getClassName(current),
+              textLength: getText(current, 10000).length,
+              text: getText(current, 3500)
+            });
+
+            current = current.parentElement;
+          }
 
           return {
-            tag: element.tagName.toLowerCase(),
-            className: typeof element.className === "string"
-              ? element.className.slice(0, 180)
-              : "",
-            length: text.length,
-            text: text.slice(0, 2500)
+            emails: item.emails,
+            elementText: item.text.slice(0, 1500),
+            ancestors
           };
-        })
-        .filter(item => item.length > 20)
-        .sort((a, b) => b.length - a.length)
-        .slice(0, 8);
+        });
+
+      // Also capture the surrounding text from the visible page.
+      const bodyText = getText(document.body, 100000);
+      const allEmails = [...new Set(bodyText.match(emailRegex) || [])];
+
+      const emailContexts = allEmails.map(email => {
+        const index = bodyText.indexOf(email);
+
+        return {
+          email,
+          context: bodyText.slice(
+            Math.max(0, index - 500),
+            Math.min(bodyText.length, index + email.length + 1200)
+          )
+        };
+      });
 
       return {
         success: true,
         firstOfferText,
-        detailCandidates: details,
+        emailMatches,
+        emailContexts,
+        totalVisibleRows: rows.length,
         pageTitle: document.title
       };
     }
@@ -130,6 +178,7 @@ function displayResults(result) {
 
     const body = document.createElement("div");
     body.className = "offer-meta";
+    body.style.whiteSpace = "pre-wrap";
     body.textContent = bodyText || "No text found.";
 
     card.append(heading, body);
@@ -143,16 +192,43 @@ function displayResults(result) {
 
   addBlock("Clicked offer", result.firstOfferText);
 
-  if (!result.detailCandidates.length) {
+  addBlock(
+    "Visible offers on page",
+    String(result.totalVisibleRows)
+  );
+
+  if (!result.emailContexts?.length) {
     addBlock(
-      "Details panel not detected",
-      "The offer was clicked, but no visible detail container was identified."
+      "No email detected",
+      "The page does not currently expose a visible email address after opening the offer."
     );
   } else {
-    result.detailCandidates.forEach((item, index) => {
+    result.emailContexts.forEach((item, index) => {
       addBlock(
-        `Details candidate ${index + 1} · ${item.tag}`,
-        `Class: ${item.className || "none"}\n\n${item.text}`
+        `Email context ${index + 1}`,
+        `${item.email}\n\n${item.context}`
+      );
+    });
+  }
+
+  if (!result.emailMatches?.length) {
+    addBlock(
+      "Email element not identified",
+      "An email may be present in page text, but its exact DOM element was not identified."
+    );
+  } else {
+    result.emailMatches.forEach((item, index) => {
+      addBlock(
+        `Email element ${index + 1}`,
+        `Email: ${item.emails.join(", ")}\n\n` +
+        item.ancestors.map(parent =>
+          `LEVEL ${parent.level}\n` +
+          `Tag: ${parent.tag}\n` +
+          `ID: ${parent.id || "none"}\n` +
+          `Class: ${parent.className || "none"}\n` +
+          `Text length: ${parent.textLength}\n` +
+          `Text: ${parent.text}\n`
+        ).join("\n--------------------\n")
       );
     });
   }
@@ -160,8 +236,8 @@ function displayResults(result) {
 
 analyzeBtn.addEventListener("click", async () => {
   analyzeBtn.disabled = true;
-  analyzeBtn.textContent = "Opening offer...";
-  setStatus("Opening the first visible B2P offer...");
+  analyzeBtn.textContent = "Inspecting...";
+  setStatus("Opening one offer and locating its email element...");
 
   try {
     const result = await inspectFirstOfferDetails();
@@ -183,8 +259,8 @@ analyzeBtn.addEventListener("click", async () => {
     prepareBtn.disabled = true;
 
     setStatus(
-      "One offer opened. Details panel inspected. " +
-      "This is a diagnostic test, not bulk scanning."
+      "Diagnostic complete. One offer inspected. " +
+      "Check the email element and its parent containers below."
     );
   } catch (error) {
     setStatus(error.message || "Offer inspection failed.");
