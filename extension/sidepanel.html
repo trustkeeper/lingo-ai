@@ -27,7 +27,8 @@
       </div>
 
       <p class="description">
-        Scan available freight offers on the currently opened B2P results page.
+        Find unique freight orders in the currently opened B2P results.
+        Switch saved searches manually; results accumulate during the scan.
       </p>
 
       <label for="timeRange">Publication time</label>
@@ -41,7 +42,7 @@
         <option value="all">All available offers</option>
       </select>
 
-      <label for="offerLimit">Maximum offers to analyze</label>
+      <label for="offerLimit">Target number of matching offers</label>
       <select id="offerLimit">
         <option value="10">10 offers</option>
         <option value="20">20 offers</option>
@@ -50,10 +51,7 @@
         <option value="100">100 offers</option>
       </select>
 
-      <button id="analyzeBtn" class="primary">
-        <span>Start analysis</span>
-      </button>
-
+      <button id="analyzeBtn" class="primary">Start analysis</button>
       <div id="analysisStatus" class="status-message">
         Open your B2P search results page to begin.
       </div>
@@ -62,7 +60,7 @@
     <section class="stats-grid">
       <div class="stat-card">
         <strong id="scannedCount">0</strong>
-        <span>Scanned</span>
+        <span>Reviewed</span>
       </div>
       <div class="stat-card">
         <strong id="duplicateCount">0</strong>
@@ -70,35 +68,52 @@
       </div>
       <div class="stat-card">
         <strong id="blacklistCount">0</strong>
-        <span>Blacklist</span>
+        <span>Blacklisted</span>
       </div>
       <div class="stat-card">
         <strong id="matchedCount">0</strong>
-        <span>Matched</span>
+        <span>Unique matches</span>
       </div>
     </section>
 
     <section class="card">
       <div class="section-heading">
-        <h2>Matched offers</h2>
+        <h2>Matched Offers</h2>
         <span id="selectedCount" class="count-label">0 selected</span>
       </div>
 
       <div id="offersList" class="offers-list">
         <div class="empty-state">
           <div class="empty-icon">⌕</div>
-          <strong>No offers analyzed yet</strong>
-          <p>Start the scanner to find relevant freight opportunities.</p>
+          <strong>No matching offers yet</strong>
+          <p>Start the scanner to find unique freight orders.</p>
         </div>
       </div>
 
       <div class="selection-actions">
-        <button id="selectAllBtn" class="secondary" disabled>
-          Select all
-        </button>
-        <button id="clearSelectionBtn" class="secondary" disabled>
-          Clear selection
-        </button>
+        <button id="selectAllBtn" class="secondary" disabled>Select all</button>
+        <button id="clearSelectionBtn" class="secondary" disabled>Clear selection</button>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="section-heading">
+        <h2>Blacklist</h2>
+        <span class="tag">CONTACT FILTER</span>
+      </div>
+
+      <p class="description">
+        Blocked email addresses are excluded before an offer can be added to Matched Offers.
+      </p>
+
+      <div class="blacklist-entry">
+        <input id="blacklistInput" type="email"
+          placeholder="name@company.com" autocomplete="off">
+        <button id="addBlacklistBtn" class="secondary">Add</button>
+      </div>
+
+      <div id="blacklistList" class="blacklist-list">
+        <div class="blacklist-empty">No blocked contacts.</div>
       </div>
     </section>
 
@@ -110,7 +125,7 @@
 
       <p class="description">
         Prepare individual business messages for selected contacts.
-        Review each message before sending.
+        Every message must be reviewed before sending.
       </p>
 
       <button id="prepareBtn" class="primary" disabled>
@@ -123,9 +138,7 @@
     </section>
   </main>
 
-  <footer>
-    LINGO AI · Logistics workspace
-  </footer>
+  <footer>LINGO AI · Logistics workspace</footer>
 
   <script src="sidepanel.js"></script>
 </body>
