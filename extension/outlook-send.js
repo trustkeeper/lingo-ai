@@ -17,15 +17,9 @@
   const normalizeText = value => clean(value).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
   const visible = element => !!element && element.isConnected && element.getClientRects().length > 0 && getComputedStyle(element).visibility !== "hidden";
 
-  const SUBJECT_RE = /subject|add a subject|temat|objet|betreff|onderwerp|oggetto|asunto|тема/;
-  const TO_RE = /(^|\b)to($|\b)|recipient|add a recipient|email address|e-mail address|people|do kogo|adresat|destinataire|(^|\b)an($|\b)|(^|\b)aan($|\b)|(^|\b)para($|\b)|кому|отримувач|одержувач|адреса|адресат/;
-  const BODY_RE = /message body|body of the message|treść wiadomości|tresc wiadomosci|corps du message|nachrichtentext|текст сообщения|тело сообщения|текст повідомлення|тіло повідомлення/;
-  const SEND_PATTERNS = [
-    /\bsend\b/, /\bwyślij\b/, /\bwyslij\b/, /\benvoyer\b/, /\bsenden\b/,
-    /\bverzenden\b/, /\bversturen\b/, /\binvia\b/, /\benviar\b/,
-    /отправить/, /надіслати/, /надiслати/, /відправити/, /вiдправити/
-  ];
-  const SUCCESS_RE = /message sent|message has been sent|your message (?:was )?sent|mail sent|sent successfully|wiadomość została wysłana|wiadomosc zostala wyslana|wysłano|wyslano|votre message a été envoyé|message envoyé|nachricht wurde gesendet|nachricht gesendet|сообщение отправлено|письмо отправлено|повідомлення надіслано|повідомлення відправлено|лист надіслано|лист відправлено|надіслано/i;
+  const SUBJECT_RE = /subject|add a subject|temat|dodaj temat|objet|betreff|onderwerp|oggetto|asunto|тема/;
+  const BODY_RE = /message body|body of the message|treść wiadomości|tresc wiadomosci|wiadomość|wiadomosc|corps du message|nachrichtentext|текст сообщения|тело сообщения|текст повідомлення|тіло повідомлення/;
+  const SUCCESS_RE = /message sent|message has been sent|your message (?:was )?sent|mail sent|sent successfully|wiadomosc zostala wyslana|wiadomosc wyslana|wyslano|wyslano wiadomosc|votre message a ete envoye|message envoye|nachricht wurde gesendet|nachricht gesendet|сообщение отправлено|письмо отправлено|повідомлення надіслано|повідомлення відправлено|лист надіслано|лист відправлено|надіслано/i;
 
   function labelOf(element) {
     return clean([
@@ -80,11 +74,20 @@
   }
 
   function findSendButton(root) {
-    const candidates = [...root.querySelectorAll('button,[role="button"],a')].filter(visible);
+    const selectors = 'button,[role="button"],a,[data-automationid],[data-testid]';
+    const local = root && root.querySelectorAll ? [...root.querySelectorAll(selectors)] : [];
+    const global = [...document.querySelectorAll(selectors)];
+    const candidates = [...new Set([...local, ...global])].filter(visible);
+    const preferred = candidates.find(element => {
+      const automation = normalizeText(`${element.getAttribute("data-automationid") || ""} ${element.getAttribute("data-testid") || ""}`);
+      return /sendbutton|sendmail|send-message/.test(automation) &&
+        !/later|schedule|zaplanuj|pozniej|pozniej|later/.test(normalizeText(labelOf(element)));
+    });
+    if (preferred) return preferred;
     return candidates.find(element => {
-      const label = labelOf(element);
-      if (/send later|schedule send|отправить позже|envoyer plus tard|zaplanuj wysyłanie|запланувати надсилання/i.test(label)) return false;
-      return SEND_PATTERNS.some(pattern => pattern.test(label));
+      const label = normalizeText(labelOf(element));
+      if (/send later|schedule send|wyslij pozniej|zaplanuj wysylanie|envoyer plus tard|отправить позже/.test(label)) return false;
+      return /(^|[^a-z])(send|wyslij|envoyer|senden|verzenden|versturen|invia|enviar)([^a-z]|$)/.test(label);
     }) || null;
   }
 
@@ -102,7 +105,7 @@
 
   function recipientIsVerified(root, email) {
     const expected = normalizeEmail(email);
-    const text = recipientText(root);
+    const text = `${recipientText(root)} ${recipientText(document)}`;
     return text.includes(expected);
   }
 
@@ -114,7 +117,7 @@
     const selectors = '[role="alert"],[role="status"],[aria-live],[data-automationid*="toast" i],[data-testid*="toast" i],[class*="toast" i],[class*="MessageBar"]';
     const alerts = [...document.querySelectorAll(selectors)].filter(visible);
     return alerts.map(element => clean(element.innerText || element.textContent))
-      .filter(text => text.length > 0 && text.length <= 260 && SUCCESS_RE.test(text))
+      .filter(text => text.length > 0 && text.length <= 260 && SUCCESS_RE.test(normalizeText(text)))
       .sort((a, b) => a.length - b.length)[0] || "";
   }
 
@@ -200,8 +203,8 @@
         };
       }
 
-      const expectedBody = clean(offer.body);
-      const actualBody = clean(fieldText(parts.body));
+      const expectedBody = normalizeText(offer.body);
+      const actualBody = normalizeText(fieldText(parts.body));
       if (!actualBody || !actualBody.includes(expectedBody)) {
         return {
           status: "failed_before_send",
