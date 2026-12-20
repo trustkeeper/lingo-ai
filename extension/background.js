@@ -1,4 +1,4 @@
-// LINGO AI — Outlook Web sender (v1.3.0)
+// LINGO AI — Outlook Web sender (v1.3.2)
 // The batch is started only by the explicit SEND SELECTED action in the side panel.
 
 const OUTLOOK_BASE = "https://outlook.office.com/";
@@ -62,11 +62,17 @@ function isOnCooldown(record, now = Date.now()) {
 }
 
 function makeComposeUrl(offer) {
-  const url = new URL("mail/deeplink/compose", OUTLOOK_BASE);
-  url.searchParams.set("to", normalizeEmail(offer.email));
-  url.searchParams.set("subject", String(offer.subject || ""));
-  url.searchParams.set("body", String(offer.body || ""));
-  return url.href;
+  // Outlook Web treats '+' as a literal plus in some compose deep-link flows.
+  // Use encodeURIComponent so spaces are encoded as %20 and real line breaks as %0D%0A.
+  const email = normalizeEmail(offer.email);
+  const subject = String(offer.subject || "").trim();
+  const body = String(offer.body || "").replace(/\r?\n/g, "\r\n").trim();
+  const query = [
+    `to=${encodeURIComponent(email)}`,
+    `subject=${encodeURIComponent(subject)}`,
+    `body=${encodeURIComponent(body)}`
+  ].join("&");
+  return `${OUTLOOK_BASE}mail/deeplink/compose?${query}`;
 }
 
 async function notifySidePanel(message) {
@@ -541,7 +547,7 @@ async function cancelOutlookBatch() {
 }
 
 chrome.runtime.onInstalled.addListener(() => {
-  console.log("LINGO AI Extension installed — Outlook Web sender v1.3.0");
+  console.log("LINGO AI Extension installed — Outlook Web sender v1.3.2");
 });
 
 chrome.action.onClicked.addListener(async tab => {
