@@ -956,7 +956,6 @@ $("addBlacklistBtn").addEventListener("click", async () => {
 $("blacklistInput").addEventListener("keydown", event => {
   if (event.key === "Enter") $("addBlacklistBtn").click();
 });
-
 function outreachFingerprint(offer) {
   const email = normalizeEmail(offer.email);
   const goods = norm(offer.goods);
@@ -1003,16 +1002,20 @@ function createOutreachMessage(offer) {
     ? `The load is approximately ${specs.join(" and ")}.`
     : "";
 
-  const paragraphs = [
+  const lines = [
     "Hello,",
+    "",
     "I have a truck available near your loading area.",
     specSentence,
-    "Please let me know if the load is still available and share your target rate."
-  ].filter(Boolean);
+    "",
+    "Please let me know if the load is still available and share your target rate.",
+    "",
+    "Kind regards,"
+  ].filter((line, index, all) => line !== "" || (index > 0 && all[index - 1] !== ""));
 
   return {
     subject: `Transport offer | ${route}`,
-    body: `${paragraphs.join("\r\n\r\n")}\r\n\r\nKind regards,`
+    body: lines.join("\r\n").replace(/\r?\n+$/g, "")
   };
 }
 
