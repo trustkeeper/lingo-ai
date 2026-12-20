@@ -1,11 +1,23 @@
-const OUTLOOK_URL = "https://outlook.office.com/mail/";
+// LINGO AI — Outlook Web sender (v1.3.0)
+// The batch is started only by the explicit SEND SELECTED action in the side panel.
+
+const OUTLOOK_BASE = "https://outlook.office.com/";
 const OUTLOOK_HOSTS = new Set(["outlook.office.com", "outlook.office365.com"]);
 const MAX_OUTREACH_BATCH = 30;
 const COOLDOWN_MS = 60 * 60 * 1000;
 const STALE_BATCH_MS = 4 * 60 * 1000;
 const CANCEL_ACK_MS = 3500;
+const CONTENT_READY_TIMEOUT_MS = 35000;
+const SINGLE_SEND_TIMEOUT_MS = 60000;
 
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+function withTimeout(promise, timeoutMs, timeoutValue) {
+  let timer;
+  const timeout = new Promise(resolve => {
+    timer = setTimeout(() => resolve(timeoutValue), timeoutMs);
+  });
+  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
+}
 const cancelRequests = new Set();
 
 function clean(value) {
@@ -47,6 +59,14 @@ function isOnCooldown(record, now = Date.now()) {
   if (!record || !Number.isFinite(Number(record.at))) return false;
   return now - Number(record.at) < COOLDOWN_MS &&
     ["sending", "sent", "uncertain"].includes(String(record.status || "").toLowerCase());
+}
+
+function makeComposeUrl(offer) {
+  const url = new URL("mail/deeplink/compose", OUTLOOK_BASE);
+  url.searchParams.set("to", normalizeEmail(offer.email));
+  url.searchParams.set("subject", String(offer.subject || ""));
+  url.searchParams.set("body", String(offer.body || ""));
+  return url.href;
 }
 
 async function notifySidePanel(message) {
@@ -131,7 +151,7 @@ async function recordOutlookStage(message) {
   if (!batchId) return { ok: false };
   const active = await updateActiveBatch(batchId, {
     stage: String(message.stage || "working"),
-    detail: String(message.detail || "").slice(0, 240),
+    detail: String(message.detail || "").slice(0, 280),
     currentIndex: Number(message.index || 0),
     total: Number(message.total || 0),
     currentEmail: normalizeEmail(message.email)
@@ -155,13 +175,23 @@ async function isCancelled(batchId) {
   return !active || active.batchId !== batchId || active.cancelRequested === true;
 }
 
-async function waitForOutlookContent(tabId, batchId, timeoutMs = 45000) {
+async function pingOutlookTab(tabId) {
+  try {
+    return await chrome.tabs.sendMessage(tabId, { type: "LINGO_OUTLOOK_PING" });
+  } catch (error) {
+    return null;
+  }
+}
+
+async function waitForOutlookContent(tabId, batchId, timeoutMs = CONTENT_READY_TIMEOUT_MS, index = 0, total = 0, email = "") {
   const started = Date.now();
   let injectionAttemptedForUrl = "";
+  let injectionError = "";
   let lastPing = null;
+  let lastReportedAt = 0;
 
   while (Date.now() - started < timeoutMs) {
-    if (await isCancelled(batchId)) throw new Error("Batch cancelled before Outlook became ready. No new email was sent.");
+    if (await isCancelled(batchId)) throw new Error("Batch cancelled before the current email was sent. No new email was sent.");
 
     let tab;
     try {
@@ -171,50 +201,62 @@ async function waitForOutlookContent(tabId, batchId, timeoutMs = 45000) {
     }
 
     let currentUrl;
-    try { currentUrl = new URL(tab.url || OUTLOOK_URL); } catch (error) { await sleep(500); continue; }
+    try { currentUrl = new URL(tab.url || OUTLOOK_BASE); }
+    catch (error) { await sleep(350); continue; }
 
     if (!OUTLOOK_HOSTS.has(currentUrl.hostname)) {
       if (/login\.microsoftonline\.com|login\.live\.com/i.test(currentUrl.hostname)) {
         await chrome.tabs.update(tabId, { active: true }).catch(() => {});
-        throw new Error("Outlook redirected to Microsoft sign-in in the new tab. Complete sign-in there, then start the batch again. No email was sent.");
+        throw new Error("Outlook redirected to Microsoft sign-in in the sender tab. Sign in there, then start the batch again. No email was sent.");
       }
-      await sleep(500);
+      await sleep(350);
       continue;
     }
 
+    // Declarative content_scripts injection is primary. This is a fallback for a tab
+    // that completed navigation before Chrome attached the content script.
     if (tab.status === "complete" && injectionAttemptedForUrl !== tab.url) {
-      await chrome.scripting.executeScript({ target: { tabId }, files: ["outlook-send.js"] });
       injectionAttemptedForUrl = tab.url;
-    }
-
-    try {
-      lastPing = await chrome.tabs.sendMessage(tabId, { type: "LINGO_OUTLOOK_PING" });
-      if (lastPing?.loginRequired) {
-        await chrome.tabs.update(tabId, { active: true }).catch(() => {});
-        throw new Error("Outlook asks for sign-in in the new tab. Sign in there and restart the batch. No email was sent.");
+      try {
+        await chrome.scripting.executeScript({ target: { tabId }, files: ["outlook-send.js"] });
+      } catch (error) {
+        injectionError = error?.message || String(error);
       }
-      if (lastPing?.appReady) return lastPing;
-    } catch (error) {
-      if (String(error?.message || "").includes("asks for sign-in")) throw error;
-      // Content script may still be starting after Outlook's SPA navigation.
     }
 
-    if (Date.now() - started > 3000 && (Date.now() - started) % 4000 < 800) {
+    lastPing = await pingOutlookTab(tabId);
+    if (lastPing?.loginRequired) {
+      await chrome.tabs.update(tabId, { active: true }).catch(() => {});
+      throw new Error("Outlook asks for sign-in in the separate sender tab. Complete sign-in there, then restart. No email was sent.");
+    }
+    if (lastPing?.scriptLoaded && lastPing?.pageReady) return lastPing;
+
+    if (Date.now() - lastReportedAt >= 2200) {
+      const detail = lastPing?.diagnostic ||
+        (injectionError ? `Waiting for the Outlook sender script. Injection note: ${injectionError}` : "Waiting for the Outlook page and sender script to connect…");
       await updateActiveBatch(batchId, {
-        stage: "loading_outlook",
-        detail: lastPing?.diagnostic || "Waiting for Outlook Web to finish loading…"
+        stage: lastPing?.scriptLoaded ? "loading_compose_page" : "connecting_outlook_sender",
+        detail, currentIndex: index, currentEmail: email, total
       });
       await notifySidePanel({
         type: "LINGO_OUTREACH_STAGE_UPDATE", batchId,
-        stage: "loading_outlook", detail: lastPing?.diagnostic || "Waiting for Outlook Web to finish loading…",
-        index: 0, total: 0, email: ""
+        stage: lastPing?.scriptLoaded ? "loading_compose_page" : "connecting_outlook_sender",
+        detail, index, total, email
       });
+      lastReportedAt = Date.now();
     }
-    await sleep(650);
+    await sleep(450);
   }
 
-  const diagnostic = lastPing?.diagnostic ? ` Outlook page says: ${lastPing.diagnostic}` : "";
-  throw new Error("Outlook Web loaded, but LINGO could not confirm that the mail interface is ready within 45 seconds. No email was sent." + diagnostic);
+  const diagnostic = lastPing?.diagnostic ? ` Outlook reports: ${lastPing.diagnostic}` : "";
+  const injection = injectionError ? ` Script injection note: ${injectionError}` : "";
+  throw new Error("The Outlook tab opened, but LINGO's sender script did not become ready. No email was sent." + diagnostic + injection);
+}
+
+function isRecentHistoryRecord(record, now = Date.now()) {
+  if (!record || !Number.isFinite(Number(record.at))) return false;
+  return now - Number(record.at) < COOLDOWN_MS &&
+    ["sending", "sent", "uncertain"].includes(String(record.status || "").toLowerCase());
 }
 
 async function runOutlookBatch(rawOffers, sendResponse) {
@@ -261,7 +303,7 @@ async function runOutlookBatch(rawOffers, sendResponse) {
       skipped.push({ email: offer.email, reason: "Blacklisted contact" });
       continue;
     }
-    if (isOnCooldown(history[fingerprint], now)) {
+    if (isRecentHistoryRecord(history[fingerprint], now)) {
       skipped.push({ email: offer.email, reason: "Same contact/order was contacted or started within the last 60 minutes" });
       continue;
     }
@@ -293,45 +335,160 @@ async function runOutlookBatch(rawOffers, sendResponse) {
     lingoOutreachActiveBatch: active,
     lingoOutreachLastStatus: { batchId, startedAt: now, total: offers.length, sent: 0, status: "starting" }
   });
-  await notifySidePanel({ type: "LINGO_OUTREACH_STAGE_UPDATE", batchId, stage: "opening_outlook", detail: "Opening a separate Outlook Web tab…", index: 0, total: offers.length, email: "" });
+
+  await notifySidePanel({
+    type: "LINGO_OUTREACH_STAGE_UPDATE", batchId, stage: "opening_outlook",
+    detail: "Opening a pre-filled Outlook Web message…", index: 0, total: offers.length, email: offers[0].email
+  });
 
   let tabId = null;
+  const results = [];
+  let sentCount = 0;
+  let uncertainCount = 0;
+  let errorText = "";
+  let cancelled = false;
+
   try {
-    const tab = await chrome.tabs.create({ url: OUTLOOK_URL, active: false });
+    const firstUrl = makeComposeUrl(offers[0]);
+    const tab = await chrome.tabs.create({ url: firstUrl, active: false });
     tabId = tab.id;
-    if (!tabId) throw new Error("Chrome did not create an Outlook tab.");
-    await updateActiveBatch(batchId, { tabId, stage: "loading_outlook", detail: "Waiting for Outlook Web…" });
+    if (!tabId) throw new Error("Chrome did not create an Outlook sender tab.");
+    await updateActiveBatch(batchId, { tabId, stage: "loading_compose_page", detail: "Opening Outlook's pre-filled message…" });
 
-    const ping = await waitForOutlookContent(tabId, batchId);
-    if (await isCancelled(batchId)) throw new Error("Batch cancelled before any email was sent.");
-    await updateActiveBatch(batchId, { stage: "starting_sender", detail: "Outlook is ready. Starting the sender…" });
-    await notifySidePanel({ type: "LINGO_OUTREACH_STAGE_UPDATE", batchId, stage: "starting_sender", detail: "Outlook is ready. Starting the sender…", index: 0, total: offers.length, email: "" });
+    for (let index = 0; index < offers.length; index++) {
+      const offer = offers[index];
+      if (await isCancelled(batchId)) {
+        cancelled = true;
+        errorText = "Batch stopped. No further emails were started.";
+        break;
+      }
 
-    const response = await chrome.tabs.sendMessage(tabId, {
-      type: "LINGO_OUTLOOK_RUN_BATCH", batchId, offers
-    });
-    const result = response && typeof response === "object"
-      ? response : { ok: false, error: "Outlook did not return a batch result." };
-    const sent = Number(result.sent || 0);
-    const uncertain = Number(result.uncertain || 0);
+      if (index > 0) {
+        await updateActiveBatch(batchId, {
+          stage: "opening_composer", currentIndex: index + 1, currentEmail: offer.email,
+          detail: `Opening pre-filled Outlook message ${index + 1}/${offers.length}…`
+        });
+        await notifySidePanel({
+          type: "LINGO_OUTREACH_STAGE_UPDATE", batchId, stage: "opening_composer",
+          detail: `Opening pre-filled Outlook message ${index + 1}/${offers.length}…`,
+          index: index + 1, total: offers.length, email: offer.email
+        });
+        await chrome.tabs.update(tabId, { url: makeComposeUrl(offer) });
+      }
 
+      try {
+        await waitForOutlookContent(tabId, batchId, CONTENT_READY_TIMEOUT_MS, index + 1, offers.length, offer.email);
+      } catch (error) {
+        errorText = error?.message || "Outlook sender did not become ready.";
+        break;
+      }
+      if (await isCancelled(batchId)) {
+        cancelled = true;
+        errorText = "Batch stopped before the next email was submitted. No email was sent for this offer.";
+        break;
+      }
+
+      await updateActiveBatch(batchId, {
+        stage: "checking_prefilled_message", currentIndex: index + 1,
+        currentEmail: offer.email, detail: `Checking recipient and message ${index + 1}/${offers.length}…`
+      });
+      await notifySidePanel({
+        type: "LINGO_OUTREACH_STAGE_UPDATE", batchId, stage: "checking_prefilled_message",
+        detail: `Checking pre-filled message ${index + 1}/${offers.length}…`,
+        index: index + 1, total: offers.length, email: offer.email
+      });
+
+      let response;
+      try {
+        response = await withTimeout(
+          chrome.tabs.sendMessage(tabId, {
+            type: "LINGO_OUTLOOK_SEND_ONE", batchId,
+            index: index + 1, total: offers.length, offer
+          }),
+          SINGLE_SEND_TIMEOUT_MS,
+          {
+            status: "uncertain",
+            reason: "Outlook did not return a result within 60 seconds. Check Sent Items before retrying."
+          }
+        );
+      } catch (error) {
+        const current = await getActiveBatch();
+        const mayHaveClickedSend = current?.stage === "waiting_for_confirmation";
+        response = mayHaveClickedSend
+          ? { status: "uncertain", reason: "The Outlook connection was interrupted while waiting for send confirmation. Check Sent Items before retrying." }
+          : { status: "failed_before_send", reason: `Could not communicate with the Outlook compose page: ${error?.message || "unknown error"}` };
+      }
+
+      const resultStatus = String(response?.status || "failed_before_send");
+      const record = {
+        batchId, index: index + 1, total: offers.length, offerId: offer.id,
+        email: offer.email, fingerprint: offer.fingerprint,
+        status: resultStatus, reason: String(response?.reason || ""),
+        confirmation: String(response?.confirmation || "")
+      };
+      results.push(record);
+
+      if (resultStatus === "sent") {
+        sentCount++;
+        await persistOutlookProgress({
+          ...record, status: "sent", sent: sentCount
+        });
+        await updateActiveBatch(batchId, {
+          stage: "email_confirmed", currentIndex: index + 1, sent: sentCount,
+          detail: `Outlook confirmed ${index + 1}/${offers.length}: ${offer.email}`
+        });
+        await notifySidePanel({
+          type: "LINGO_OUTREACH_STAGE_UPDATE", batchId, stage: "email_confirmed",
+          detail: `Outlook confirmed ${index + 1}/${offers.length}.`,
+          index: index + 1, total: offers.length, email: offer.email
+        });
+        if (await isCancelled(batchId)) {
+          cancelled = true;
+          errorText = "The current email was confirmed. Batch stopped before the next email.";
+          break;
+        }
+        await sleep(900);
+        continue;
+      }
+
+      if (resultStatus === "uncertain") {
+        uncertainCount++;
+        await persistOutlookProgress({ ...record, status: "uncertain", sent: sentCount });
+        errorText = record.reason || "The send result is uncertain. Check Outlook Sent Items before retrying.";
+      } else if (resultStatus === "cancelled_before_send") {
+        await persistOutlookProgress({ ...record, status: "cancelled_before_send", sent: sentCount });
+        cancelled = true;
+        errorText = record.reason || "Batch stopped before this email was sent.";
+      } else {
+        errorText = record.reason || "Outlook could not prepare the message. No email was sent for this offer.";
+        await notifySidePanel({
+          type: "LINGO_OUTREACH_STAGE_UPDATE", batchId, stage: "send_error",
+          detail: errorText, index: index + 1, total: offers.length, email: offer.email
+        });
+      }
+      break;
+    }
+
+    const ok = sentCount === offers.length && !cancelled && uncertainCount === 0 && !errorText;
     await writeLastStatus(batchId, {
-      startedAt: now, finishedAt: Date.now(), total: offers.length, sent,
-      status: result.ok ? "completed" : result.cancelled ? "cancelled" : uncertain ? "uncertain" : "stopped",
-      error: String(result.error || ""), tabId
+      startedAt: now, finishedAt: Date.now(), total: offers.length, sent: sentCount,
+      status: ok ? "completed" : cancelled ? "cancelled" : uncertainCount ? "uncertain" : "stopped",
+      error: errorText, tabId
     });
-    sendResponse({ ...result, skipped, tabId });
+    sendResponse({
+      ok, cancelled, stopped: !ok, results, sent: sentCount, uncertain: uncertainCount,
+      error: errorText, skipped, tabId
+    });
   } catch (error) {
-    const current = await getActiveBatch();
-    const sent = Number(current?.sent || 0);
+    errorText = error?.message || "Outlook error";
     await writeLastStatus(batchId, {
-      startedAt: now, finishedAt: Date.now(), total: offers.length, sent,
-      status: "error", error: error?.message || "Outlook error", tabId
+      startedAt: now, finishedAt: Date.now(), total: offers.length, sent: sentCount,
+      status: uncertainCount ? "uncertain" : "error", error: errorText, tabId
     });
-    sendResponse({ ok: false, error: error?.message || "Outlook error", skipped, tabId, sent });
+    sendResponse({ ok: false, error: errorText, skipped, results, sent: sentCount, uncertain: uncertainCount, tabId });
   } finally {
-    const current = await getActiveBatch();
-    if (current?.batchId === batchId) await chrome.storage.local.remove("lingoOutreachActiveBatch");
+    const current = await getActiveBatch().catch(() => null);
+    if (current?.batchId === batchId) await chrome.storage.local.remove("lingoOutreachActiveBatch").catch(() => {});
     cancelRequests.delete(batchId);
   }
 }
@@ -341,49 +498,49 @@ async function cancelOutlookBatch() {
   if (!active) return { ok: true, active: false, message: "No active Outlook batch." };
 
   cancelRequests.add(active.batchId);
-  await updateActiveBatch(active.batchId, { cancelRequested: true, stage: "stopping", detail: "Stop requested. The current email will be allowed to finish safely." });
+  await updateActiveBatch(active.batchId, {
+    cancelRequested: true, stage: "stopping",
+    detail: "Stop requested. The current email will finish only if Send has already been clicked."
+  });
   await notifySidePanel({
     type: "LINGO_OUTREACH_STAGE_UPDATE", batchId: active.batchId,
-    stage: "stopping", detail: "Stop requested. The current email will be allowed to finish safely.",
+    stage: "stopping", detail: "Stop requested. No further email will start after the current one.",
     index: Number(active.currentIndex || 0), total: Number(active.total || 0), email: active.currentEmail || ""
   });
 
   if (!active.tabId) {
-    // Legacy v1.1 batches did not store their Outlook tab ID. They cannot be
-    // controlled safely after an extension reload, so clear the stale lock.
     await chrome.storage.local.remove("lingoOutreachActiveBatch");
     await writeLastStatus(active.batchId, {
       finishedAt: Date.now(), status: "interrupted", sent: Number(active.sent || 0),
       total: Number(active.total || 0),
-      error: "A previous version left a stale sending flag. The old batch was cleared; check Sent Items before retrying."
+      error: "The batch was stopped before the Outlook tab was created."
     });
-    return { ok: true, active: false, message: "Old stuck status cleared. Check Sent Items before retrying any offer." };
+    return { ok: true, active: false, message: "Batch stopped before opening Outlook." };
   }
 
   try {
-    const response = await Promise.race([
+    const response = await withTimeout(
       chrome.tabs.sendMessage(active.tabId, { type: "LINGO_OUTLOOK_CANCEL_BATCH", batchId: active.batchId }),
-      sleep(CANCEL_ACK_MS).then(() => null)
-    ]);
+      CANCEL_ACK_MS,
+      null
+    );
     if (response?.ok) return { ok: true, active: true, message: "Stop request received. LINGO will not start the next email." };
   } catch (error) {
-    // The sender tab may have been closed already.
+    // The compose tab may be navigating between messages.
   }
 
-  // If the content script does not acknowledge the stop, close only the separate
-  // Outlook sender tab. A 'sending' history lock is kept to prevent blind retries.
   try { await chrome.tabs.remove(active.tabId); } catch (error) { /* Tab may already be closed. */ }
   await chrome.storage.local.remove("lingoOutreachActiveBatch");
   await writeLastStatus(active.batchId, {
     finishedAt: Date.now(), status: "interrupted", sent: Number(active.sent || 0),
     total: Number(active.total || 0),
-    error: "Sender tab was stopped. Check Outlook Sent Items for the current email before retrying."
+    error: "The separate Outlook sender tab was stopped. Check Sent Items before retrying the current offer."
   });
-  return { ok: true, active: false, message: "Sender stopped. Check Sent Items before retrying the current offer." };
+  return { ok: true, active: false, message: "Sender tab stopped. Check Sent Items before retrying the current offer." };
 }
 
 chrome.runtime.onInstalled.addListener(() => {
-  console.log("LINGO AI Extension installed");
+  console.log("LINGO AI Extension installed — Outlook Web sender v1.3.0");
 });
 
 chrome.action.onClicked.addListener(async tab => {
@@ -400,14 +557,18 @@ chrome.tabs.onRemoved.addListener(async tabId => {
   await writeLastStatus(active.batchId, {
     finishedAt: Date.now(), status: "interrupted", sent: Number(active.sent || 0),
     total: Number(active.total || 0),
-    error: "The Outlook sender tab was closed. Check Sent Items before retrying the current offer."
+    error: "The Outlook sender tab was closed. Check Sent Items before retrying the current email."
   }).catch(() => {});
-  await notifySidePanel({ type: "LINGO_OUTREACH_STAGE_UPDATE", batchId: active.batchId, stage: "interrupted", detail: "Outlook sender tab closed. Check Sent Items before retrying.", index: Number(active.currentIndex || 0), total: Number(active.total || 0), email: active.currentEmail || "" });
+  await notifySidePanel({
+    type: "LINGO_OUTREACH_STAGE_UPDATE", batchId: active.batchId, stage: "interrupted",
+    detail: "Outlook sender tab closed. Check Sent Items before retrying.",
+    index: Number(active.currentIndex || 0), total: Number(active.total || 0), email: active.currentEmail || ""
+  });
 });
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (message?.type === "LINGO_OPEN_OUTLOOK") {
-    chrome.tabs.create({ url: OUTLOOK_URL, active: true })
+    chrome.tabs.create({ url: OUTLOOK_BASE + "mail/", active: true })
       .then(() => sendResponse({ success: true }))
       .catch(error => sendResponse({ success: false, error: error.message }));
     return true;
