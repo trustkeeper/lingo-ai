@@ -1,14 +1,15 @@
 {
   "manifest_version": 3,
   "name": "LINGO AI Assistant",
-  "version": "1.3.2",
-  "description": "LINGO logistics assistant for B2P and Outlook Web.",
+  "version": "1.3.3",
+  "description": "LINGO logistics assistant for B2P and Outlook Web. Includes verified Outlook Web mouse sending.",
   "permissions": [
     "activeTab",
     "storage",
     "sidePanel",
     "scripting",
-    "tabs"
+    "tabs",
+    "debugger"
   ],
   "host_permissions": [
     "https://app.b2pweb.com/*",
