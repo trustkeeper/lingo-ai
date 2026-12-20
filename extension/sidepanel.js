@@ -26,7 +26,8 @@ const state = {
   filterTopSignature: "",
   retryCounts: new Map(),
   unknownAgeSkipped: 0,
-  runId: 0
+  runId: 0,
+  outreachSending: false
 };
 
 function norm(value) {
@@ -77,9 +78,13 @@ function updateStats() {
   $("blacklistCount").textContent = state.blacklisted;
   $("matchedCount").textContent = state.offers.size;
   $("selectedCount").textContent = `${state.selected.size} selected`;
-  $("selectAllBtn").disabled = state.offers.size === 0;
-  $("clearSelectionBtn").disabled = state.selected.size === 0;
-  $("prepareBtn").disabled = state.selected.size === 0;
+  $("selectAllBtn").disabled = state.offers.size === 0 || state.outreachSending;
+  $("clearSelectionBtn").disabled = state.selected.size === 0 || state.outreachSending;
+  $("prepareBtn").disabled = state.selected.size === 0 || state.outreachSending;
+  $("prepareBtn").textContent = state.outreachSending ? "SENDING..." : "SEND SELECTED";
+  if ($("addBlacklistBtn")) $("addBlacklistBtn").disabled = state.outreachSending;
+  if ($("blacklistInput")) $("blacklistInput").disabled = state.outreachSending;
+  if ($("clearSearchBtn")) $("clearSearchBtn").disabled = state.outreachSending;
 }
 
 function makeElement(tag, className, text) {
@@ -154,6 +159,7 @@ function renderOffers() {
     const includeLabel = makeElement("label", "check-label");
     const include = document.createElement("input");
     include.type = "checkbox";
+    include.disabled = state.outreachSending;
     include.checked = state.selected.has(offer.id);
     include.addEventListener("change", () => {
       if (include.checked) state.selected.add(offer.id);
@@ -164,6 +170,7 @@ function renderOffers() {
     const blockLabel = makeElement("label", "check-label");
     const block = document.createElement("input");
     block.type = "checkbox";
+    block.disabled = state.outreachSending;
     block.checked = isBlacklisted(offer.email);
     block.addEventListener("change", async () => {
       const email = normalizeEmail(offer.email);
@@ -604,6 +611,9 @@ function parseOffer(row, detail) {
     company: row.company || "Company not identified",
     loading: routeA?.address || row.route?.[0] || "",
     unloading: routeB?.address || row.route?.[1] || "",
+    routeFrom: routeA?.code || "",
+    routeTo: routeB?.code || "",
+    french: !!detail.french,
     goods,
     weight,
     length,
@@ -854,6 +864,10 @@ async function startStop() {
 }
 
 function resetSearchState() {
+  if (state.outreachSending) {
+    $("outreachStatus").textContent = "Outlook is sending the approved batch. Search results cannot be cleared until the batch finishes.";
+    return;
+  }
   state.running = false;
   state.runId++;
   state.detected = 0;
@@ -927,13 +941,202 @@ $("addBlacklistBtn").addEventListener("click", async () => {
 $("blacklistInput").addEventListener("keydown", event => {
   if (event.key === "Enter") $("addBlacklistBtn").click();
 });
-$("prepareBtn").addEventListener("click", () => {
-  $("outreachStatus").textContent =
-    `${state.selected.size} unique offers selected. Message preparation and manual review are the next workflow stage.`;
+function outreachFingerprint(offer) {
+  const email = normalizeEmail(offer.email);
+  const goods = norm(offer.goods);
+  const fallback = `offer:${norm(offer.id)}`;
+  return JSON.stringify([email, norm(offer.loading), norm(offer.unloading), goods || fallback]);
+}
+
+function isRecentOutreachRecord(record, now = Date.now()) {
+  if (!record || !Number.isFinite(Number(record.at))) return false;
+  return now - Number(record.at) < 60 * 60 * 1000 &&
+    ["sending", "sent", "uncertain"].includes(String(record.status || "").toLowerCase());
+}
+
+function createOutreachMessage(offer) {
+  const email = normalizeEmail(offer.email);
+  const language = offer.french || /\.fr$/i.test(email) ? "fr" : "en";
+  const route = `${offer.loading} → ${offer.unloading}`;
+  const specifications = [offer.goods ? `Cargo: ${offer.goods}` : "", offer.vehicle, offer.weight, offer.length]
+    .map(clean).filter(Boolean).join(" | ");
+
+  if (language === "fr") {
+    const details = specifications
+      ? `Votre offre : ${specifications.replace(/^Cargo:\s*/i, "")}.\n`
+      : "";
+    return {
+      subject: `Demande de transport | ${route}`,
+      body: `Bonjour,\n\nVotre chargement sur le trajet ${route} est-il toujours disponible ?\nNous avons un véhicule disponible pour ce transport.\n${details}Pourriez-vous confirmer la disponibilité et nous communiquer les détails du chargement ainsi que votre tarif souhaité ?\n\nCordialement`
+    };
+  }
+
+  const details = specifications ? `Offer details: ${specifications}.\n` : "";
+  return {
+    subject: `Transport inquiry | ${route}`,
+    body: `Hello,\n\nIs this load on the route ${route} still available?\nWe have transport capacity available for this route.\n${details}Could you please confirm availability and send the loading details and your target rate?\n\nBest regards`
+  };
+}
+
+async function sendSelectedOffers() {
+  if (state.outreachSending) return;
+  const selectedOffers = [...state.selected]
+    .map(id => state.offers.get(id))
+    .filter(Boolean);
+
+  if (!selectedOffers.length) {
+    $("outreachStatus").textContent = "Select at least one offer before sending.";
+    return;
+  }
+  if (selectedOffers.length > 30) {
+    $("outreachStatus").textContent = "One batch can contain up to 30 emails. Reduce the selection and try again.";
+    return;
+  }
+
+  const stored = await chrome.storage.local.get("lingoOutreachHistory");
+  const history = stored.lingoOutreachHistory && typeof stored.lingoOutreachHistory === "object"
+    ? stored.lingoOutreachHistory : {};
+  const now = Date.now();
+  const batchFingerprints = new Set();
+  const exactDuplicates = new Set();
+  const batch = [];
+  const skipped = { invalid: 0, blacklisted: 0, recent: 0, duplicate: 0, incomplete: 0 };
+
+  for (const offer of selectedOffers) {
+    const email = normalizeEmail(offer.email);
+    if (!/^[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}$/i.test(email)) {
+      skipped.invalid++;
+      continue;
+    }
+    if (isBlacklisted(email)) {
+      skipped.blacklisted++;
+      continue;
+    }
+    if (!offer.loading || !offer.unloading) {
+      skipped.incomplete++;
+      continue;
+    }
+
+    const exactKey = duplicateKey(offer);
+    if (exactKey && exactDuplicates.has(exactKey)) {
+      skipped.duplicate++;
+      continue;
+    }
+    if (exactKey) exactDuplicates.add(exactKey);
+
+    const fingerprint = outreachFingerprint(offer);
+    if (batchFingerprints.has(fingerprint)) {
+      skipped.duplicate++;
+      continue;
+    }
+    batchFingerprints.add(fingerprint);
+
+    if (isRecentOutreachRecord(history[fingerprint], now)) {
+      skipped.recent++;
+      continue;
+    }
+
+    const message = createOutreachMessage(offer);
+    batch.push({
+      id: String(offer.id),
+      email,
+      company: offer.company,
+      loading: offer.loading,
+      unloading: offer.unloading,
+      goods: offer.goods,
+      weight: offer.weight,
+      length: offer.length,
+      vehicle: offer.vehicle,
+      french: !!offer.french || /\.fr$/i.test(email),
+      fingerprint,
+      subject: message.subject,
+      body: message.body
+    });
+  }
+
+  const skippedCount = Object.values(skipped).reduce((sum, value) => sum + value, 0);
+  const skippedText = skippedCount
+    ? ` Excluded before sending: ${skippedCount} (invalid ${skipped.invalid}, blacklisted ${skipped.blacklisted}, recent ${skipped.recent}, duplicates ${skipped.duplicate}, incomplete ${skipped.incomplete}).`
+    : "";
+
+  if (!batch.length) {
+    $("outreachStatus").textContent = `No eligible offers to send.${skippedText}`;
+    return;
+  }
+
+  state.outreachSending = true;
+  updateStats();
+  $("outreachStatus").textContent = `Starting ${batch.length} individual email${batch.length === 1 ? "" : "s"} in a separate Outlook Web tab. Your current tab stays available.${skippedText}`;
+
+  try {
+    const response = await chrome.runtime.sendMessage({ type: "LINGO_OUTLOOK_SEND_BATCH", offers: batch });
+    const results = Array.isArray(response?.results) ? response.results : [];
+    for (const result of results) {
+      if (result.status === "sent" || result.status === "uncertain") {
+        state.selected.delete(String(result.offerId));
+      }
+    }
+
+    const sent = Number(response?.sent || results.filter(item => item.status === "sent").length);
+    const uncertain = Number(response?.uncertain || results.filter(item => item.status === "uncertain").length);
+    if (response?.ok) {
+      $("outreachStatus").textContent = `Completed. Outlook confirmed ${sent} of ${batch.length} emails.${skippedText}`;
+    } else if (uncertain) {
+      $("outreachStatus").textContent = `STOPPED: ${sent} emails confirmed; one result is uncertain. Do not retry that offer until you check Outlook Sent Items. ${response?.error || ""}${skippedText}`;
+    } else if (response?.error) {
+      $("outreachStatus").textContent = `${response.error}${skippedText}`;
+    } else {
+      $("outreachStatus").textContent = `Outlook stopped the batch after ${sent} confirmed email(s). Check the separate Outlook tab before retrying.${skippedText}`;
+    }
+  } catch (error) {
+    $("outreachStatus").textContent = `Connection to the Outlook sender was interrupted. Check Outlook Sent Items before retrying. ${error?.message || ""}`;
+  } finally {
+    const activeBatch = await chrome.storage.local.get("lingoOutreachActiveBatch");
+    state.outreachSending = !!activeBatch.lingoOutreachActiveBatch;
+    renderOffers();
+    updateStats();
+  }
+}
+
+$("prepareBtn").addEventListener("click", sendSelectedOffers);
+
+chrome.runtime.onMessage.addListener(message => {
+  if (message?.type !== "LINGO_OUTREACH_PROGRESS_UPDATE") return;
+  if (message.status === "sending") {
+    $("outreachStatus").textContent = `Sending ${message.index}/${message.total}: ${message.email}.`;
+  } else if (message.status === "sent") {
+    $("outreachStatus").textContent = `Outlook confirmed ${message.index}/${message.total}: ${message.email}.`;
+  } else if (message.status === "uncertain") {
+    $("outreachStatus").textContent = `Uncertain result for ${message.email}. Sending has stopped. Check Sent Items; do not retry yet.`;
+  } else if (message.status === "failed_before_send") {
+    $("outreachStatus").textContent = `Stopped before sending to ${message.email}: ${message.reason || "Outlook could not prepare the message."}`;
+  }
+});
+
+chrome.storage.onChanged.addListener((changes, areaName) => {
+  if (areaName !== "local" || !changes.lingoOutreachActiveBatch) return;
+  state.outreachSending = !!changes.lingoOutreachActiveBatch.newValue;
+  updateStats();
+  if (state.outreachSending) {
+    const active = changes.lingoOutreachActiveBatch.newValue;
+    $("outreachStatus").textContent = `Outlook batch running: ${active.total} email(s).`;
+  }
 });
 
 (async () => {
   await loadBlacklist();
+  const outreachState = await chrome.storage.local.get(["lingoOutreachActiveBatch", "lingoOutreachLastStatus"]);
+  if (outreachState.lingoOutreachActiveBatch) {
+    state.outreachSending = true;
+    $("outreachStatus").textContent = `Outlook batch is already running: ${outreachState.lingoOutreachActiveBatch.total} email(s).`;
+  } else if (outreachState.lingoOutreachLastStatus?.status === "completed") {
+    $("outreachStatus").textContent = `Last batch completed: ${outreachState.lingoOutreachLastStatus.sent} email(s) confirmed by Outlook. Select new offers to start another batch.`;
+  }
+  const outreachCard = $("prepareBtn").closest(".card");
+  const outreachDescription = outreachCard?.querySelector(".description");
+  const outreachTag = outreachCard?.querySelector(".tag");
+  if (outreachDescription) outreachDescription.textContent = "Each selected, eligible offer gets one separate business email. Review the recipients on the offer cards above, then click SEND SELECTED once. Emails are sent sequentially in a separate Outlook Web tab.";
+  if (outreachTag) outreachTag.textContent = "OUTLOOK WEB";
   renderOffers();
   updateStats();
 })();
