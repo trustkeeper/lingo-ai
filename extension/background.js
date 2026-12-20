@@ -75,6 +75,35 @@ function makeComposeUrl(offer) {
   return `${OUTLOOK_BASE}mail/deeplink/compose?${query}`;
 }
 
+
+// Performs a real browser-level mouse click on the verified Outlook Send button.
+// This is intentionally limited to the active outreach tab and one click per message.
+async function clickOutlookSendWithDebugger(tabId, x, y) {
+  if (!Number.isInteger(tabId) || !Number.isFinite(x) || !Number.isFinite(y)) {
+    throw new Error("Invalid Outlook Send button coordinates.");
+  }
+  const target = { tabId };
+  let attached = false;
+  try {
+    await chrome.debugger.attach(target, "1.3");
+    attached = true;
+    await chrome.debugger.sendCommand(target, "Input.dispatchMouseEvent", {
+      type: "mouseMoved", x, y, button: "none", pointerType: "mouse"
+    });
+    await chrome.debugger.sendCommand(target, "Input.dispatchMouseEvent", {
+      type: "mousePressed", x, y, button: "left", clickCount: 1, pointerType: "mouse"
+    });
+    await chrome.debugger.sendCommand(target, "Input.dispatchMouseEvent", {
+      type: "mouseReleased", x, y, button: "left", clickCount: 1, pointerType: "mouse"
+    });
+    return { ok: true };
+  } catch (error) {
+    throw new Error(`Chrome could not perform the real Send-button click: ${error?.message || String(error)}`);
+  } finally {
+    if (attached) await chrome.debugger.detach(target).catch(() => {});
+  }
+}
+
 async function notifySidePanel(message) {
   try { await chrome.runtime.sendMessage(message); } catch (error) { /* Side panel may be closed. */ }
 }
@@ -578,6 +607,15 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     chrome.tabs.create({ url: OUTLOOK_BASE + "mail/", active: true })
       .then(() => sendResponse({ success: true }))
       .catch(error => sendResponse({ success: false, error: error.message }));
+    return true;
+  }
+
+
+  if (message?.type === "LINGO_OUTLOOK_CDP_CLICK_SEND") {
+    const tabId = sender?.tab?.id;
+    clickOutlookSendWithDebugger(tabId, Number(message.x), Number(message.y))
+      .then(sendResponse)
+      .catch(error => sendResponse({ ok: false, error: error?.message || "Chrome debugger click failed." }));
     return true;
   }
 
