@@ -74,21 +74,28 @@
   }
 
   function findSendButton(root) {
-    const selectors = 'button,[role="button"],a,[data-automationid],[data-testid]';
-    const local = root && root.querySelectorAll ? [...root.querySelectorAll(selectors)] : [];
-    const global = [...document.querySelectorAll(selectors)];
-    const candidates = [...new Set([...local, ...global])].filter(visible);
-    const preferred = candidates.find(element => {
+    if (!root || !root.querySelectorAll) return null;
+    const candidates = [...root.querySelectorAll('button,[role="button"],[data-automationid],[data-testid]')].filter(visible);
+    // Outlook's Polish UI labels the primary action "Wyślij". Match the exact
+    // primary action, not the adjacent dropdown or a toolbar elsewhere on the page.
+    const exact = candidates.find(element => {
       const automation = normalizeText(`${element.getAttribute("data-automationid") || ""} ${element.getAttribute("data-testid") || ""}`);
-      return /sendbutton|sendmail|send-message/.test(automation) &&
-        !/later|schedule|zaplanuj|pozniej|pozniej|later/.test(normalizeText(labelOf(element)));
+      const label = normalizeText(labelOf(element));
+      return /sendbutton|sendmail|send-message/.test(automation) ||
+        /^(wyslij|send|envoyer|senden|verzenden|invia|enviar)$/.test(label);
     });
-    if (preferred) return preferred;
+    if (exact) return exact;
     return candidates.find(element => {
       const label = normalizeText(labelOf(element));
-      if (/send later|schedule send|wyslij pozniej|zaplanuj wysylanie|envoyer plus tard|отправить позже/.test(label)) return false;
-      return /(^|[^a-z])(send|wyslij|envoyer|senden|verzenden|versturen|invia|enviar)([^a-z]|$)/.test(label);
+      return /(^|\s)(wyslij|send|envoyer|senden|verzenden|invia|enviar)(\s|$)/.test(label) &&
+        !/later|schedule|zaplanuj|pozniej/.test(label);
     }) || null;
+  }
+
+  function buttonCenter(element) {
+    const rect = element.getBoundingClientRect();
+    if (!rect.width || !rect.height) return null;
+    return { x: Math.round(rect.left + rect.width / 2), y: Math.round(rect.top + rect.height / 2) };
   }
 
   function recipientText(root) {
@@ -216,8 +223,10 @@
       await reportStage("finding_send_button", `Checking the Send button for ${email}…`, index, total, email);
       const sendButton = await waitFor(() => findSendButton(parts.root), 12000, 250);
       if (!sendButton || sendButton.getAttribute("aria-disabled") === "true" || sendButton.disabled) {
-        return { status: "failed_before_send", reason: "The Outlook Send button was not found or is disabled. The message remains unsent." };
+        return { status: "failed_before_send", reason: "The primary Outlook Send button (Wyślij) was not found inside the current message or is disabled. Nothing was sent." };
       }
+      const point = buttonCenter(sendButton);
+      if (!point) return { status: "failed_before_send", reason: "The Outlook Send button has no visible click area. Nothing was sent." };
 
       throwIfCancelled();
       safetyLockSaved = await reportProgress({
@@ -228,14 +237,26 @@
       }
 
       throwIfCancelled();
-      await reportStage("ready_to_send", `Recipient and message verified. Sending to ${email}…`, index, total, email);
+      await reportStage("ready_to_send", `Recipient and message verified. Performing a browser-level click on Wyślij for ${email}…`, index, total, email);
+      const clickResult = await chrome.runtime.sendMessage({
+        type: "LINGO_OUTLOOK_CDP_CLICK_SEND", x: point.x, y: point.y
+      });
+      if (!clickResult?.ok) {
+        await reportProgress({ batchId, index, total, offerId, email, fingerprint, status: "cancelled_before_send" });
+        safetyLockSaved = false;
+        return { status: "failed_before_send", reason: clickResult?.error || "Chrome could not perform the real click. The message remains unsent." };
+      }
       sendClicked = true;
-      sendButton.click();
-      await reportStage("waiting_for_confirmation", `Send clicked. Waiting for Outlook confirmation for ${email}…`, index, total, email);
+      await reportStage("waiting_for_confirmation", `Real Send-button click performed. Waiting for Outlook to finish sending to ${email}…`, index, total, email);
 
-      const confirmation = await waitFor(() => visibleSuccessToast(), 30000, 300, false);
+      const confirmation = await waitFor(() => {
+        const toast = visibleSuccessToast();
+        if (toast) return toast;
+        if (!parts.subject.isConnected || !parts.body.isConnected) return "Outlook closed the compose form after sending";
+        return "";
+      }, 30000, 300, false);
       if (!confirmation) {
-        const reason = "Send was clicked, but Outlook did not show a new sent confirmation within 30 seconds. Automatic retry is blocked. Check Sent Items.";
+        const reason = "The browser-level Send click was performed, but Outlook did not confirm the send or close the compose form within 30 seconds. Automatic retry is blocked. Check Sent Items.";
         await reportProgress({ batchId, index, total, offerId, email, fingerprint, status: "uncertain", reason });
         return { status: "uncertain", reason };
       }
