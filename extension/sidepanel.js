@@ -969,27 +969,42 @@ function isRecentOutreachRecord(record, now = Date.now()) {
     ["sending", "sent", "uncertain"].includes(String(record.status || "").toLowerCase());
 }
 
-function createOutreachMessage(offer) {
-  const email = normalizeEmail(offer.email);
-  const language = offer.french || /\.fr$/i.test(email) ? "fr" : "en";
-  const route = `${offer.loading} → ${offer.unloading}`;
-  const specifications = [offer.goods ? `Cargo: ${offer.goods}` : "", offer.vehicle, offer.weight, offer.length]
-    .map(clean).filter(Boolean).join(" | ");
-
-  if (language === "fr") {
-    const details = specifications
-      ? `Votre offre : ${specifications.replace(/^Cargo:\s*/i, "")}.\n`
-      : "";
-    return {
-      subject: `Demande de transport | ${route}`,
-      body: `Bonjour,\n\nVotre chargement sur le trajet ${route} est-il toujours disponible ?\nNous avons un véhicule disponible pour ce transport.\n${details}Pourriez-vous confirmer la disponibilité et nous communiquer les détails du chargement ainsi que votre tarif souhaité ?\n\nCordialement`
-    };
+function routeLabel(code, address) {
+  const raw = clean(code);
+  const match = raw.match(/^([A-Z]{2})\s*[- ]?\s*(.+)$/i);
+  if (match) {
+    const postcode = clean(match[2]).replace(/\s+/g, "");
+    return `${match[1].toUpperCase()} ${postcode}`;
   }
+  const addressText = clean(address);
+  const withCountry = addressText.match(/\b([A-Z]{2})\s*[- ]?\s*(\d{3,6}(?:\s?[A-Z]{0,2})?)\b/i);
+  if (withCountry) return `${withCountry[1].toUpperCase()} ${withCountry[2].replace(/\s+/g, "")}`;
+  const postcode = addressText.match(/^\s*(\d{3,6}(?:[- ]\d{2,4})?)\s*[, ]/);
+  return postcode ? postcode[1].replace(/\s+/g, "") : addressText;
+}
 
-  const details = specifications ? `Offer details: ${specifications}.\n` : "";
+function formatMetric(value, unit) {
+  const text = clean(value);
+  const match = text.match(/(\d+(?:[.,]\d+)?)/);
+  if (!match) return "";
+  const number = Number(match[1].replace(",", "."));
+  if (!Number.isFinite(number)) return "";
+  const formatted = Number.isInteger(number) ? String(number) : String(number).replace(/0+$/, "").replace(/\.$/, "");
+  return `${formatted} ${unit}`;
+}
+
+function createOutreachMessage(offer) {
+  const from = routeLabel(offer.routeFrom, offer.loading);
+  const to = routeLabel(offer.routeTo, offer.unloading);
+  const route = from && to ? `${from} → ${to}` : `${clean(offer.loading)} → ${clean(offer.unloading)}`;
+  const specs = [formatMetric(offer.weight, "t"), formatMetric(offer.length, "m")].filter(Boolean);
+  const specSentence = specs.length
+    ? `I see the load is approximately ${specs.join(" and ")}. `
+    : "";
+
   return {
-    subject: `Transport inquiry | ${route}`,
-    body: `Hello,\n\nIs this load on the route ${route} still available?\nWe have transport capacity available for this route.\n${details}Could you please confirm availability and send the loading details and your target rate?\n\nBest regards`
+    subject: `Transport offer | ${route}`,
+    body: `Hello,\n\nI may have a vehicle available near your loading area. ${specSentence}Could you please confirm whether this transport is still available? If so, please share the loading details and your target rate.\n\nThank you,\nKind regards,`
   };
 }
 
@@ -1003,8 +1018,8 @@ async function sendSelectedOffers() {
     $("outreachStatus").textContent = "Select at least one offer before sending.";
     return;
   }
-  if (selectedOffers.length > 30) {
-    $("outreachStatus").textContent = "One batch can contain up to 30 emails. Reduce the selection and try again.";
+  if (selectedOffers.length > 50) {
+    $("outreachStatus").textContent = "One batch can contain up to 50 emails. Reduce the selection and try again.";
     return;
   }
 
@@ -1062,7 +1077,8 @@ async function sendSelectedOffers() {
       weight: offer.weight,
       length: offer.length,
       vehicle: offer.vehicle,
-      french: !!offer.french || /\.fr$/i.test(email),
+      routeFrom: offer.routeFrom || "",
+      routeTo: offer.routeTo || "",
       fingerprint,
       subject: message.subject,
       body: message.body
