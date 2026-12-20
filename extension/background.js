@@ -3,7 +3,7 @@
 
 const OUTLOOK_BASE = "https://outlook.office.com/";
 const OUTLOOK_HOSTS = new Set(["outlook.office.com", "outlook.office365.com"]);
-const MAX_OUTREACH_BATCH = 30;
+const MAX_OUTREACH_BATCH = 50;
 const COOLDOWN_MS = 60 * 60 * 1000;
 const STALE_BATCH_MS = 4 * 60 * 1000;
 const CANCEL_ACK_MS = 3500;
@@ -291,7 +291,8 @@ async function runOutlookBatch(rawOffers, sendResponse) {
       id: String(raw?.id || ""), email: normalizeEmail(raw?.email), company: clean(raw?.company),
       loading: clean(raw?.loading), unloading: clean(raw?.unloading), goods: clean(raw?.goods),
       weight: clean(raw?.weight), length: clean(raw?.length), vehicle: clean(raw?.vehicle),
-      french: !!raw?.french, subject: clean(raw?.subject), body: String(raw?.body || "").trim()
+      routeFrom: clean(raw?.routeFrom), routeTo: clean(raw?.routeTo),
+      subject: clean(raw?.subject), body: String(raw?.body || "").trim()
     };
     const fingerprint = outreachFingerprint(offer);
 
