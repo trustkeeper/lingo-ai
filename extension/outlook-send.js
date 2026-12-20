@@ -1,4 +1,4 @@
-// LINGO AI — Outlook Web compose/send content script (v1.3.0)
+// LINGO AI — Outlook Web compose/send content script (v1.3.2)
 // The background opens Outlook's supported compose deeplink with To/Subject/Body prefilled.
 // This script verifies the exact draft before clicking Send. It never sends on page load.
 
