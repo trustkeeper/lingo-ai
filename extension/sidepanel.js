@@ -30,6 +30,19 @@ const state = {
   outreachSending: false
 };
 
+// A dedicated stop control is created here so the existing HTML does not need to change.
+const stopOutreachBtn = document.createElement("button");
+stopOutreachBtn.id = "stopOutreachBtn";
+stopOutreachBtn.className = "secondary";
+stopOutreachBtn.type = "button";
+stopOutreachBtn.textContent = "STOP BATCH";
+stopOutreachBtn.hidden = true;
+stopOutreachBtn.style.width = "100%";
+stopOutreachBtn.style.marginTop = "8px";
+stopOutreachBtn.style.background = "#63383d";
+stopOutreachBtn.style.color = "#ffe1e1";
+$("prepareBtn").insertAdjacentElement("afterend", stopOutreachBtn);
+
 function norm(value) {
   return String(value || "")
     .normalize("NFD").replace(/[\u0300-\u036f]/g, "")
@@ -82,6 +95,8 @@ function updateStats() {
   $("clearSelectionBtn").disabled = state.selected.size === 0 || state.outreachSending;
   $("prepareBtn").disabled = state.selected.size === 0 || state.outreachSending;
   $("prepareBtn").textContent = state.outreachSending ? "SENDING..." : "SEND SELECTED";
+  stopOutreachBtn.hidden = !state.outreachSending;
+  stopOutreachBtn.disabled = stopOutreachBtn.dataset.requested === "true";
   if ($("addBlacklistBtn")) $("addBlacklistBtn").disabled = state.outreachSending;
   if ($("blacklistInput")) $("blacklistInput").disabled = state.outreachSending;
   if ($("clearSearchBtn")) $("clearSearchBtn").disabled = state.outreachSending;
@@ -1065,8 +1080,10 @@ async function sendSelectedOffers() {
   }
 
   state.outreachSending = true;
+  stopOutreachBtn.dataset.requested = "false";
+  renderOffers();
   updateStats();
-  $("outreachStatus").textContent = `Starting ${batch.length} individual email${batch.length === 1 ? "" : "s"} in a separate Outlook Web tab. Your current tab stays available.${skippedText}`;
+  $("outreachStatus").textContent = `Starting ${batch.length} individual email${batch.length === 1 ? "" : "s"}. Opening Outlook Web in a separate tab…${skippedText}`;
 
   try {
     const response = await chrome.runtime.sendMessage({ type: "LINGO_OUTLOOK_SEND_BATCH", offers: batch });
@@ -1081,6 +1098,8 @@ async function sendSelectedOffers() {
     const uncertain = Number(response?.uncertain || results.filter(item => item.status === "uncertain").length);
     if (response?.ok) {
       $("outreachStatus").textContent = `Completed. Outlook confirmed ${sent} of ${batch.length} emails.${skippedText}`;
+    } else if (response?.cancelled) {
+      $("outreachStatus").textContent = `Batch stopped. ${sent} email(s) were confirmed. Check Sent Items for any email that was in progress when you stopped.${skippedText}`;
     } else if (uncertain) {
       $("outreachStatus").textContent = `STOPPED: ${sent} emails confirmed; one result is uncertain. Do not retry that offer until you check Outlook Sent Items. ${response?.error || ""}${skippedText}`;
     } else if (response?.error) {
@@ -1093,14 +1112,58 @@ async function sendSelectedOffers() {
   } finally {
     const activeBatch = await chrome.storage.local.get("lingoOutreachActiveBatch");
     state.outreachSending = !!activeBatch.lingoOutreachActiveBatch;
+    stopOutreachBtn.dataset.requested = "false";
     renderOffers();
     updateStats();
   }
 }
-
 $("prepareBtn").addEventListener("click", sendSelectedOffers);
 
+stopOutreachBtn.addEventListener("click", async () => {
+  if (!state.outreachSending || stopOutreachBtn.disabled) return;
+  stopOutreachBtn.dataset.requested = "true";
+  stopOutreachBtn.textContent = "STOP REQUESTED…";
+  stopOutreachBtn.disabled = true;
+  $("outreachStatus").textContent = "Stop requested. LINGO will finish only an email that has already been submitted to Outlook, then stop the rest of the batch.";
+  try {
+    const response = await chrome.runtime.sendMessage({ type: "LINGO_OUTLOOK_CANCEL_BATCH" });
+    if (response?.message) $("outreachStatus").textContent = response.message;
+    if (!response?.ok) {
+      stopOutreachBtn.dataset.requested = "false";
+      stopOutreachBtn.disabled = false;
+      stopOutreachBtn.textContent = "STOP BATCH";
+    }
+  } catch (error) {
+    stopOutreachBtn.dataset.requested = "false";
+    stopOutreachBtn.disabled = false;
+    stopOutreachBtn.textContent = "STOP BATCH";
+    updateStats();
+    $("outreachStatus").textContent = `Could not contact the sender. Refresh the extension panel and check Outlook Sent Items. ${error?.message || ""}`;
+  }
+});
+
 chrome.runtime.onMessage.addListener(message => {
+  if (message?.type === "LINGO_OUTREACH_STAGE_UPDATE") {
+    const index = Number(message.index || 0);
+    const total = Number(message.total || 0);
+    const progress = index && total ? ` (${index}/${total})` : "";
+    const email = message.email ? ` — ${message.email}` : "";
+    const detail = message.detail || message.stage || "Outlook is working…";
+    $("outreachStatus").textContent = `${detail}${progress}${email}`;
+    if (message.stage === "stopping") {
+      state.outreachSending = true;
+      stopOutreachBtn.dataset.requested = "true";
+      stopOutreachBtn.textContent = "STOP REQUESTED…";
+      updateStats();
+    }
+    if (message.stage === "interrupted") {
+      state.outreachSending = false;
+      stopOutreachBtn.dataset.requested = "false";
+      updateStats();
+    }
+    return;
+  }
+
   if (message?.type !== "LINGO_OUTREACH_PROGRESS_UPDATE") return;
   if (message.status === "sending") {
     $("outreachStatus").textContent = `Sending ${message.index}/${message.total}: ${message.email}.`;
@@ -1116,26 +1179,47 @@ chrome.runtime.onMessage.addListener(message => {
 chrome.storage.onChanged.addListener((changes, areaName) => {
   if (areaName !== "local" || !changes.lingoOutreachActiveBatch) return;
   state.outreachSending = !!changes.lingoOutreachActiveBatch.newValue;
-  updateStats();
-  if (state.outreachSending) {
-    const active = changes.lingoOutreachActiveBatch.newValue;
-    $("outreachStatus").textContent = `Outlook batch running: ${active.total} email(s).`;
+  if (!state.outreachSending) {
+    stopOutreachBtn.dataset.requested = "false";
+    stopOutreachBtn.textContent = "STOP BATCH";
+    chrome.storage.local.get("lingoOutreachLastStatus").then(data => {
+      const last = data.lingoOutreachLastStatus;
+      if (["interrupted", "error", "stopped", "uncertain", "cancelled"].includes(last?.status)) {
+        $("outreachStatus").textContent = `${last.error || "The previous Outlook batch stopped."} Check Sent Items before retrying.`;
+      }
+    }).catch(() => {});
   }
+  updateStats();
 });
 
 (async () => {
   await loadBlacklist();
-  const outreachState = await chrome.storage.local.get(["lingoOutreachActiveBatch", "lingoOutreachLastStatus"]);
+  let outreachState = await chrome.storage.local.get(["lingoOutreachActiveBatch", "lingoOutreachLastStatus"]);
+  if (outreachState.lingoOutreachActiveBatch) {
+    const active = outreachState.lingoOutreachActiveBatch;
+    const lastActivity = Number(active.lastActivityAt || active.startedAt || 0);
+    const stale = Date.now() - lastActivity > 4 * 60 * 1000;
+    if (stale) {
+      $("outreachStatus").textContent = "Recovering a non-responsive previous batch. Check Sent Items before retrying its current offer.";
+      try { await chrome.runtime.sendMessage({ type: "LINGO_OUTLOOK_CANCEL_BATCH" }); } catch (error) { /* The background worker may already have stopped. */ }
+      outreachState = await chrome.storage.local.get(["lingoOutreachActiveBatch", "lingoOutreachLastStatus"]);
+    }
+  }
+
   if (outreachState.lingoOutreachActiveBatch) {
     state.outreachSending = true;
-    $("outreachStatus").textContent = `Outlook batch is already running: ${outreachState.lingoOutreachActiveBatch.total} email(s).`;
+    const active = outreachState.lingoOutreachActiveBatch;
+    $("outreachStatus").textContent = `Outlook batch running: ${active.total} email(s). Current stage: ${active.stage || "starting"}. Use STOP BATCH if it does not progress.`;
   } else if (outreachState.lingoOutreachLastStatus?.status === "completed") {
     $("outreachStatus").textContent = `Last batch completed: ${outreachState.lingoOutreachLastStatus.sent} email(s) confirmed by Outlook. Select new offers to start another batch.`;
+  } else if (["interrupted", "error", "stopped", "uncertain", "cancelled"].includes(outreachState.lingoOutreachLastStatus?.status)) {
+    $("outreachStatus").textContent = `${outreachState.lingoOutreachLastStatus.error || "The previous Outlook batch stopped."} Check Sent Items before retrying.`;
   }
+
   const outreachCard = $("prepareBtn").closest(".card");
   const outreachDescription = outreachCard?.querySelector(".description");
   const outreachTag = outreachCard?.querySelector(".tag");
-  if (outreachDescription) outreachDescription.textContent = "Each selected, eligible offer gets one separate business email. Review the recipients on the offer cards above, then click SEND SELECTED once. Emails are sent sequentially in a separate Outlook Web tab.";
+  if (outreachDescription) outreachDescription.textContent = "Each selected, eligible offer gets one separate business email. Review recipients, then click SEND SELECTED once. Sending runs in a separate Outlook Web tab; use STOP BATCH to stop the queue.";
   if (outreachTag) outreachTag.textContent = "OUTLOOK WEB";
   renderOffers();
   updateStats();
