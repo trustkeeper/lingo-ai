@@ -956,6 +956,7 @@ $("addBlacklistBtn").addEventListener("click", async () => {
 $("blacklistInput").addEventListener("keydown", event => {
   if (event.key === "Enter") $("addBlacklistBtn").click();
 });
+
 function outreachFingerprint(offer) {
   const email = normalizeEmail(offer.email);
   const goods = norm(offer.goods);
@@ -999,12 +1000,19 @@ function createOutreachMessage(offer) {
   const route = from && to ? `${from} → ${to}` : `${clean(offer.loading)} → ${clean(offer.unloading)}`;
   const specs = [formatMetric(offer.weight, "t"), formatMetric(offer.length, "m")].filter(Boolean);
   const specSentence = specs.length
-    ? `I see the load is approximately ${specs.join(" and ")}. `
+    ? `The load is approximately ${specs.join(" and ")}.`
     : "";
+
+  const paragraphs = [
+    "Hello,",
+    "I have a truck available near your loading area.",
+    specSentence,
+    "Please let me know if the load is still available and share your target rate."
+  ].filter(Boolean);
 
   return {
     subject: `Transport offer | ${route}`,
-    body: `Hello,\n\nI may have a vehicle available near your loading area. ${specSentence}Could you please confirm whether this transport is still available? If so, please share the loading details and your target rate.\n\nThank you,\nKind regards,`
+    body: `${paragraphs.join("\r\n\r\n")}\r\n\r\nKind regards,`
   };
 }
 
