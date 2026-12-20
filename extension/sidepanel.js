@@ -1,4 +1,3 @@
-
 const $ = id => document.getElementById(id);
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 const EMAIL_RE = /[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/;
@@ -135,9 +134,6 @@ function renderOffers() {
     const company = makeElement("div", "company-name", offer.company || "Company not identified");
     top.append(route, company);
     card.appendChild(top);
-
-    const goods = makeElement("div", "goods-line", offer.goods || "Goods not identified");
-    card.appendChild(goods);
 
     const specs = makeElement("div", "offer-specs");
     [
@@ -343,7 +339,7 @@ async function pageAction(action, data = {}) {
             if (weights.length === 1 && lengths.length === 1) {
               const idx = lines.indexOf(weights[0]);
               const type = lines[idx - 1] || "";
-              if (type && /^(?:taut(?:liner)?|van|flat(?:bed)?|froz(?:en)?|refrigerated|other|all|box|curtain(?:sider)?|mega|frigo|tanker|container|tipper|reefer)(?:\s*[,/]\s*(?:taut(?:liner)?|van|flat(?:bed)?|froz(?:en)?|refrigerated|other|all|box|curtain(?:sider)?|mega|frigo|tanker|container|tipper|reefer))*$/i.test(type)) {
+              if (type && /^(?:taut(?:liner)?|van|fourgon(?:nette)?|flat(?:bed)?|froz(?:en)?|refrigerated|other|all|box|curtain(?:sider)?|mega|frigo|tanker|container|tipper|reefer|semi-remorque)(?:\s*[,/]\s*(?:taut(?:liner)?|van|fourgon(?:nette)?|flat(?:bed)?|froz(?:en)?|refrigerated|other|all|box|curtain(?:sider)?|mega|frigo|tanker|container|tipper|reefer|semi-remorque))*$/i.test(type)) {
                 cargo = { type, weight: weights[0], length: lengths[0] };
               }
               break;
@@ -732,7 +728,7 @@ async function scanLoop(runId) {
       }
       if (!snapshot.rowCount) {
         setStatus("Waiting for B2P results. Keep the saved-search results list open.");
-        await sleep(900);
+        await sleep(400);
         continue;
       }
 
@@ -765,7 +761,7 @@ async function scanLoop(runId) {
           `Duplicates: ${state.duplicates} · Blacklist: ${state.blacklisted} · ` +
           `Detected: ${state.detected}. Time window exhausted; switch B2P filter to continue.`
         );
-        await sleep(900);
+        await sleep(350);
         continue;
       }
 
@@ -890,7 +886,7 @@ const clearSearchBtn = document.createElement("button");
 clearSearchBtn.id = "clearSearchBtn";
 clearSearchBtn.type = "button";
 clearSearchBtn.className = $("analyzeBtn").className;
-clearSearchBtn.textContent = "Очистить результаты";
+clearSearchBtn.textContent = "Clear Results";
 clearSearchBtn.style.marginLeft = "8px";
 $("analyzeBtn").insertAdjacentElement("afterend", clearSearchBtn);
 clearSearchBtn.style.width = "100%";
@@ -899,7 +895,7 @@ clearSearchBtn.style.background = "#343d4c";
 clearSearchBtn.style.color = "#e7edf5";
 const blacklistInput = $("blacklistInput");
 blacklistInput.type = "text";
-blacklistInput.placeholder = "email или @company.com";
+blacklistInput.placeholder = "Email or @company.com";
 clearSearchBtn.addEventListener("click", resetSearchState);
 
 $("analyzeBtn").addEventListener("click", startStop);
