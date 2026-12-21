@@ -1,3 +1,6 @@
+import { handleRateMarket } from './rate-market-server.js';
+import { handleRateRoute } from './rate-route-server.js';
+
 
 const MAX_TEXT_CHARS = 12000;
 const MAX_IMAGE_BYTES = 4 * 1024 * 1024;
@@ -766,6 +769,13 @@ async function handleApi(request, env) {
       supabaseUrl,
       supabaseAnonKey
     });
+  }
+
+  if (url.pathname === '/api/rate-route' || url.pathname === '/api/rate-market') {
+    if (request.method !== 'POST') return json(405,{error:'Method not allowed.'},{'Cache-Control':'no-store'});
+    if (isRateLimited(request.headers.get('CF-Connecting-IP') || 'unknown')) return json(429,{error:'Try again in a moment.'},{'Cache-Control':'no-store'});
+    if (!await verifySupabaseUser(request,env)) return json(401,{error:'Sign in to use Rate Analysis.'},{'Cache-Control':'no-store'});
+    return url.pathname === '/api/rate-route' ? handleRateRoute(request,env) : handleRateMarket(request,env);
   }
 
   if (url.pathname === '/api/spamex-analyze') {

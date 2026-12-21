@@ -1,6 +1,7 @@
 
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import { showDocuments, clearDocuments } from '/assistant-documents.js?rev=4';
+import { mountRateAnalysis } from '/rate-analysis.js?rev=1';
 
 const overlay = document.getElementById('authOverlay');
 const authMessage = document.getElementById('authMessage');
@@ -16,6 +17,11 @@ const logoutButton = document.getElementById('logoutButton');
 const workspaceSignIn = document.getElementById('workspaceSignIn');
 const publicSignInButton = document.getElementById('openAuth');
 const workspaceContent = document.getElementById('privateContent');
+const rateScreen = document.getElementById('rateAnalysisScreen');
+const rateMount = document.getElementById('rateAnalysisMount');
+let rateController = null;
+let rateGeneration = 0;
+let returnToRatesAfterLogin = false;
 const logisticsScreen = document.getElementById('logisticsScreen');
 const spamExScreen = document.getElementById('spamExScreen');
 const spamExList = document.getElementById('spamExList');
@@ -69,10 +75,12 @@ function openLogin() {
 }
 
 function closeLogin() {
+  returnToRatesAfterLogin=false;
   overlay.hidden = true;
 }
 
 function showPrivateView() {
+  closeRateAnalysis();
   publicShell.hidden = false;
   publicMain.hidden = true;
   privateView.hidden = false;
@@ -89,6 +97,7 @@ function showPrivateView() {
 }
 
 function showPublicView() {
+  closeRateAnalysis();
   privateView.hidden = true;
   publicMain.hidden = false;
   publicShell.classList.remove('workspace-mode');
@@ -100,6 +109,7 @@ function showPublicView() {
 }
 
 function showLogistics() {
+  closeRateAnalysis();
   workspaceContent.hidden = true;
   spamExScreen.hidden = true;
   logisticsScreen.hidden = false;
@@ -109,11 +119,36 @@ function showLogistics() {
 }
 
 function showWorkspace() {
+  closeRateAnalysis();
   logisticsScreen.hidden = true;
   spamExScreen.hidden = true;
   workspaceContent.hidden = false;
   closeEditor();
   window.scrollTo(0, 0);
+}
+
+function closeRateAnalysis() {
+  rateGeneration++;
+  rateController?.dispose?.();
+  rateController = null;
+  rateScreen.hidden = true;
+  rateMount.replaceChildren();
+}
+function showRateAnalysis() {
+  if (privateView.hidden) showPrivateView();
+  closeRateAnalysis();
+  workspaceContent.hidden = true;
+  logisticsScreen.hidden = true;
+  spamExScreen.hidden = true;
+  rateScreen.hidden = false;
+  window.scrollTo(0,0);
+  const userId = currentSession?.user?.id;
+  const guest = document.getElementById('rateGuest');
+  guest.hidden = Boolean(userId && supabase);
+  if (!guest.hidden) return;
+  const generation = rateGeneration;
+  rateController = mountRateAnalysis({root:rateMount,supabase,userId,token:()=>currentSession?.access_token||'',
+    isCurrent:()=>generation===rateGeneration && currentSession?.user?.id===userId && !rateScreen.hidden && !privateView.hidden});
 }
 
 // Supabase configuration
@@ -142,6 +177,7 @@ try {
       renderAuthenticatedState();
       if (previous !== currentSession?.user?.id) {
         clearScopedNotes();
+        if (!privateView.hidden && !rateScreen.hidden) showRateAnalysis();
         if (!privateView.hidden && !logisticsScreen.hidden) setAssistantView(assistantView, {force:true});
       }
 
@@ -1023,6 +1059,9 @@ document.getElementById('openAuth').addEventListener('click', () => {
 workspaceSignIn.addEventListener('click', openLogin);
 document.getElementById('closeAuth').addEventListener('click', closeLogin);
 document.getElementById('openLogistics').addEventListener('click', showLogistics);
+document.getElementById('openRateAnalysis').addEventListener('click', showRateAnalysis);
+document.getElementById('backFromRateAnalysis').addEventListener('click', showWorkspace);
+document.getElementById('rateSignIn').addEventListener('click', () => {returnToRatesAfterLogin=true;openLogin();});
 document.getElementById('backFromSpamEX').addEventListener('click', showWorkspace);
 document.getElementById('backToWorkspace').addEventListener('click', showWorkspace);
 
@@ -1048,9 +1087,7 @@ workspaceSubnav.addEventListener('click', event => {
     showPrivateView();
     showLogistics();
   } else if (section === 'rates') {
-    showPrivateView();
-    showWorkspace();
-    notify('Rate Analysis is coming soon.');
+    showRateAnalysis();
   }
 });
 
@@ -1079,8 +1116,11 @@ loginForm.addEventListener('submit', async event => {
     if (error) throw error;
 
     currentSession = data.session;
+    const reopenRates = returnToRatesAfterLogin;
+    returnToRatesAfterLogin=false;
     closeLogin();
     showPrivateView();
+    if (reopenRates) showRateAnalysis();
     renderAuthenticatedState();
   } catch (error) {
     showMessage(error.message || 'Sign-in failed. Check your email and password.', true);

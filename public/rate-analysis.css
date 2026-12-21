@@ -1,0 +1,38 @@
+#rateAnalysisScreen{max-width:none;width:100%;margin-inline:0;padding-inline:clamp(14px,2.4vw,36px);color:#29394a}
+#rateAnalysisScreen [hidden]{display:none!important}
+.rate-tabbar,.rate-row,.rate-actions,.rate-flags{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.rate-tabbar{margin-bottom:13px}
+.rate-tabbar>.note-tab{min-height:38px;padding-inline:12px}
+.rate-calc-grid{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:14px;align-items:start}
+.rate-panel{padding:14px;margin:0 0 12px;min-width:0;background:#fff;border:1px solid #e1e6eb;border-radius:12px}
+.rate-panel h2{margin:0 0 8px;color:#31485e;font:700 16px Manrope,sans-serif}
+.rate-note{margin:6px 0 10px;color:#607186;font:400 12px/1.45 'DM Sans',sans-serif}
+.rate-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(128px,1fr));gap:8px;margin:8px 0 12px}
+.rate-panel label{display:flex;flex-direction:column;gap:4px;min-width:0;font:600 12px 'DM Sans',sans-serif}
+.rate-panel input:not([type=checkbox]), .rate-panel select,.rate-panel textarea{min-width:0;width:100%;padding:7px;border:1px solid #d6e0ea;border-radius:6px;background:#fff;color:#2d4359;font:inherit}
+.rate-panel input[type=checkbox]{accent-color:#477dbb}
+.rate-panel input[type=file]{font-size:11px}
+.rate-panel textarea{resize:vertical;min-height:50px}
+.rate-flags{align-self:end;padding:6px 0}
+.rate-flags label,.rate-panel .rate-tick{flex-direction:row;align-items:center}
+.rate-market{border:1px solid #e0e7ef;padding:8px 10px;margin:10px 0;border-radius:8px;font-size:12px}
+.rate-market summary,.rate-result summary{cursor:pointer;font-weight:700}
+.rate-market #rateMarketRead{margin:6px 0}
+.rate-market-results{font-size:12px;overflow-wrap:anywhere}
+.rate-market-results ul{margin:6px 0;padding-left:17px}
+.rate-market label,.rate-market textarea{margin:6px 0}
+.rate-result{font:400 13px/1.5 'DM Sans',sans-serif}
+.rate-price{font:800 clamp(20px,4vw,34px)/1.2 Manrope,sans-serif;color:#2f6397;margin:5px 0 9px;overflow-wrap:anywhere}
+.rate-result-state{color:#465c73;font-weight:700;margin:5px 0 10px}
+.rate-reasons{padding-left:18px;margin:8px 0 12px}
+.rate-reasons li{margin:4px 0}
+.rate-table-wrap{overflow:auto;max-width:100%}
+.rate-table{border-collapse:collapse;min-width:670px;width:100%;font-size:12px}
+.rate-table th,.rate-table td{padding:8px;text-align:left;border-bottom:1px solid #e8edf2}
+.rate-table th{color:#506779;font-weight:700;white-space:nowrap}
+.rate-table td{overflow-wrap:anywhere}
+.rate-date-group{margin:9px 0;padding:8px 10px;border:1px solid #e1e7ed;border-radius:8px;background:#fff}
+.rate-date-group summary{cursor:pointer;color:#365875;font-size:13px;font-weight:700}
+.rate-history-metrics{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+@media(max-width:850px){.rate-calc-grid{grid-template-columns:1fr}}
+@media(max-width:420px){.rate-fields{grid-template-columns:repeat(2,minmax(0,1fr))}.rate-panel{padding:10px}}

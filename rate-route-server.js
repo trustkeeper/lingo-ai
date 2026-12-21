@@ -1,0 +1,219 @@
+/**
+ * Optional rate-planning distance provider. Never called without the surrounding
+ * Worker's authorization guard. Uses only public postcode identifiers, never
+ * customer names, freight details or exact addresses.
+ * https://apidocs.geoapify.com/docs/geocoding/
+ * https://apidocs.geoapify.com/docs/routing/
+ * https://www.geoapify.com/pricing/
+ */
+const origin = 'https://api.geoapify.com';
+const postalTtl = 24 * 60 * 60 * 1000;
+const routeTtl = 30 * 60 * 1000;
+const placeCache = new Map();
+const routeCache = new Map();
+let busy = false;
+let lastRequest = 0;
+let day = '';
+let callsToday = 0;
+const allowedModes = {
+  '3.5t': 'light_truck',
+  '13.6m': 'heavy_truck'
+};
+const knownLengths = {
+  AT:4, BE:4, BG:4, CH:4, CZ:5, DE:5, DK:4, EE:5, ES:5, FI:5, FR:5,
+  GR:5, HR:5, HU:4, IT:5, LT:5, LU:4, LV:4, NO:4, PL:5, PT:7, RO:6, SE:5,
+  SI:4, SK:5, TR:5, UA:5
+};
+const safePost = value => String(value ?? '').trim().toUpperCase().replace(/[ -]/g, '');
+
+function inputPlace(country, postcode) {
+  const code = typeof country === 'string' ? country.trim().toUpperCase() : '';
+  const text = typeof postcode === 'string' ? postcode.trim().toUpperCase() : '';
+  if (!/^[A-Z]{2}$/.test(code) || !/^[A-Z0-9][A-Z0-9 -]{1,10}$/.test(text)) return null;
+  let compact = safePost(text);
+  // Common country-prefix spelling in freight references.
+  if ((code === 'LT' || code === 'LV') && compact.startsWith(code) && /^\d+$/.test(compact.slice(2))) compact = compact.slice(2);
+  if (knownLengths[code] && !new RegExp('^\\d{' + knownLengths[code] + '}$').test(compact)) return null;
+  if (code === 'GB' && !/^[A-Z]{1,2}\d[A-Z0-9]?\d[A-Z]{2}$/.test(compact) && compact !== 'GIR0AA') return null;
+  if (code === 'NL' && !/^\d{4}[A-Z]{2}$/.test(compact)) return null;
+  if (code === 'IE' && !/^[A-Z0-9]{7}$/.test(compact)) return null;
+  const normalized = code === 'PL' ? compact.slice(0, 2) + '-' + compact.slice(2)
+    : code === 'PT' ? compact.slice(0, 4) + '-' + compact.slice(4)
+    : code === 'GB' ? compact.slice(0, -3) + ' ' + compact.slice(-3)
+    : code === 'NL' || code === 'SE' || code === 'SK' || code === 'CZ' || code === 'GR'
+      ? compact.slice(0, code === 'NL' ? 4 : 3) + ' ' + compact.slice(code === 'NL' ? 4 : 3)
+      : compact;
+  return { code, compact, normalized };
+}
+
+function getCached(cache, key) {
+  const value = cache.get(key);
+  if (!value) return null;
+  if (value.expiry <= Date.now()) {
+    cache.delete(key);
+    return null;
+  }
+  return value.data;
+}
+function saveCached(cache, key, data, expiry, limit) {
+  if (cache.size >= limit) cache.delete(cache.keys().next().value);
+  cache.set(key, {data, expiry:Date.now() + expiry});
+}
+
+function result(status, body) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: {'Content-Type':'application/json; charset=utf-8','Cache-Control':'private, no-store'}
+  });
+}
+function fail(status, code, error) { return result(status, {code, error}); }
+function providerFailure() { return fail(502,'route_unavailable','The route provider could not complete this request. Enter the distance manually.'); }
+function limited() { return fail(429,'route_limit','Route lookup is busy or has reached its limit. Try later or enter the distance manually.'); }
+
+async function fetchGeo(path, params, env) {
+  const now = new Date();
+  const today = now.toISOString().slice(0,10);
+  if (day !== today) { day = today; callsToday = 0; }
+  // An extra per-isolate courtesy cap. Provider Free plan quota is the final bound.
+  if (++callsToday > 180) throw {routeCode:'route_limit'};
+  const url = new URL(path, origin);
+  for (const [k,v] of Object.entries(params)) url.searchParams.set(k, v);
+  url.searchParams.set('apiKey', env.RATE_GEOAPIFY_API_KEY);
+  const response = await fetch(url.toString(), {headers:{Accept:'application/json'}, redirect:'error', signal:AbortSignal.timeout(6000)});
+  if (response.status === 429 || response.status === 402) throw {routeCode:'route_limit'};
+  if (!response.ok) throw {routeCode:'route_unavailable'};
+  return response.json();
+}
+
+function validCoordinates(point) {
+  return Array.isArray(point) && point.length >= 2 && point.slice(0,2).every(Number.isFinite) &&
+    Math.abs(point[0]) <= 180 && Math.abs(point[1]) <= 90;
+}
+
+async function postcodePoint(place, env) {
+  const cacheKey = place.code + ':' + place.compact;
+  const cached = getCached(placeCache, cacheKey);
+  if (cached) return cached;
+  const data = await fetchGeo('/v1/geocode/search', {
+    postcode:place.normalized, type:'postcode', limit:'6', format:'json',
+    filter:'countrycode:' + place.code.toLowerCase()
+  }, env);
+  const exact = (Array.isArray(data?.results) ? data.results : []).filter(entry =>
+    entry && String(entry.country_code || '').toUpperCase() === place.code &&
+    safePost(entry.postcode).replace(/^(LT|LV)(?=\d)/, '') === place.compact &&
+    (entry.result_type === 'postcode' || entry.rank?.match_type === 'full_match') &&
+    validCoordinates([entry.lon,entry.lat]));
+  if (!exact.length) return null;
+  // Do not infer a pickup point when an unusual postcode matches distant clusters.
+  const first = exact[0];
+  const distanceFromFirst = item => {
+    const dLat = (item.lat - first.lat) * Math.PI / 180;
+    const dLon = (item.lon - first.lon) * Math.PI / 180;
+    const a = Math.sin(dLat / 2) ** 2 + Math.cos(item.lat * Math.PI / 180) *
+      Math.cos(first.lat * Math.PI / 180) * Math.sin(dLon / 2) ** 2;
+    return 12742 * Math.asin(Math.sqrt(Math.min(1, a)));
+  };
+  if (exact.some(item => distanceFromFirst(item) > 25)) return null;
+  const point = [first.lon,first.lat];
+  saveCached(placeCache, cacheKey, point, postalTtl, 200);
+  return point;
+}
+
+function routePoint(raw) {
+  return raw.slice(0,2).map(p=>Math.round(p * 100000)/100000);
+}
+
+function sampleGeometry(raw) {
+  const coordinates = raw?.type === 'MultiLineString' && Array.isArray(raw.coordinates)
+    ? raw.coordinates.flat() : raw?.type === 'LineString' ? raw.coordinates : [];
+  if (!Array.isArray(coordinates)) return [];
+  const sampled = [];
+  if (coordinates.length < 2) return [];
+  const stride = Math.max(1, Math.ceil(coordinates.length / 119));
+  for (let i=0; i<coordinates.length; i+=stride) {
+    if (validCoordinates(coordinates[i])) sampled.push(routePoint(coordinates[i]));
+  }
+  const last = coordinates.at(-1);
+  if (validCoordinates(last)) {
+    const point = routePoint(last);
+    if (!sampled.length || sampled.at(-1).some((n, i)=>n !== point[i])) sampled.push(point);
+  }
+  return sampled;
+}
+
+function parseRoute(feature, kind) {
+  const properties = feature?.properties;
+  if (!properties || !Number.isFinite(properties.distance) || properties.distance <= 0 ||
+      !/^met(?:er|re)s?$/i.test(properties.distance_units || '')) return null;
+  const km = Math.max(0.1,Math.round(properties.distance/100)/10);
+  const minutes = Number.isFinite(properties.time) && properties.time > 0 ? Math.max(1, Math.round(properties.time/60)) : null;
+  return {
+    kind, km, minutes,
+    toll:properties.toll === true, ferry:properties.ferry === true,
+    path:sampleGeometry(feature.geometry)
+  };
+}
+
+async function getRoutes(from, to, mode, kind, env) {
+  const data = await fetchGeo('/v1/routing', {
+    mode, type:kind, units:'metric', format:'geojson',
+    waypoints:[from,to].map(([lon,lat]) => lat + ',' + lon).join('|')
+  }, env);
+  return (Array.isArray(data?.features) ? data.features : []).slice(0,3)
+    .map(feature => parseRoute(feature, kind)).filter(Boolean);
+}
+function distinctRoutes(routes) {
+  return routes.filter((route, i) => !routes.slice(0,i).some(other =>
+    Math.abs(route.km-other.km) < 1 &&
+    (route.minutes === null || other.minutes === null || Math.abs(route.minutes-other.minutes) < 3) &&
+    route.toll === other.toll && route.ferry === other.ferry)).slice(0,3);
+}
+
+export async function handleRateRoute(request, env) {
+  if (request.method !== 'POST') return fail(405,'method','Use POST for a route lookup.');
+  const declaredBytes = Number(request.headers.get('Content-Length'));
+  if (declaredBytes > 2048) return fail(413,'bad_input','Route request is too large.');
+  let payload;
+  try {
+    let length=0, body='';
+    const reader = request.body?.getReader();
+    const decoder = new TextDecoder();
+    if (!reader) return fail(400,'bad_input','Enter country and postcode for both endpoints.');
+    while (true) {
+      const {value,done} = await reader.read();
+      if (done) break;
+      length+=value.byteLength;
+      if (length>2048) { await reader.cancel(); return fail(413,'bad_input','Route request is too large.'); }
+      body+=decoder.decode(value,{stream:true});
+    }
+    payload = JSON.parse(body+decoder.decode());
+  } catch { return fail(400,'bad_input','Enter country and postcode for both endpoints.'); }
+  const from = inputPlace(payload?.origin_country,payload?.origin_postcode);
+  const to = inputPlace(payload?.destination_country,payload?.destination_postcode);
+  if (!from || !to) return fail(400,'bad_input','Enter full postcodes and two-letter country codes for both endpoints.');
+  if (from.code===to.code && from.compact===to.compact) return fail(422,'postcode','Both points have the same postcode. Enter the actual local distance manually.');
+  if (!env?.RATE_GEOAPIFY_API_KEY) return fail(503,'route_not_configured','Automatic routes are not configured. Open Google Maps or enter the distance manually.');
+  const mode = Object.hasOwn(allowedModes,payload?.vehicle_type) ? allowedModes[payload.vehicle_type] : 'drive';
+  const key = [from.code,from.compact,to.code,to.compact,mode].join(':');
+  const cached = getCached(routeCache, key);
+  if (cached) return result(200,cached);
+  if (busy || Date.now()-lastRequest < 1800) return limited();
+  busy = true;
+  lastRequest = Date.now();
+  try {
+    const start = await postcodePoint(from,env);
+    if (!start) return fail(422,'postcode','Origin postcode was not found or matched distant places. Check it or enter the distance manually.');
+    const end = await postcodePoint(to,env);
+    if (!end) return fail(422,'postcode','Destination postcode was not found or matched distant places. Check it or enter the distance manually.');
+    const balanced = await getRoutes(start,end,mode,'balanced',env);
+    if (!balanced.length) return providerFailure();
+    let short = [];
+    // A provider rejecting the additional route must not hide a valid first result.
+    try { short = await getRoutes(start,end,mode,'short',env); } catch {}
+    const data = {provider:'Geoapify',mode,routes:distinctRoutes([...balanced,...short])};
+    saveCached(routeCache,key,data,routeTtl,64);
+    return result(200,data);
+  } catch (error) {
+    return error?.routeCode === 'route_limit' ? limited() : providerFailure();
+  } finally { busy = false; }
+}

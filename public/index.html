@@ -13,6 +13,7 @@
   <link rel="icon" type="image/png" sizes="32x32" href="/lingo-favicon.png" />
   <link rel="stylesheet" href="/styles.css?v=lingo-library-4" />
   <link rel="stylesheet" href="/assistant-documents.css?rev=4" />
+  <link rel="stylesheet" href="/rate-analysis.css?rev=1" />
 </head>
 <body>
   <div class="app-shell">
@@ -134,7 +135,7 @@
         <p class="private-lead" id="workspaceLead">Open Assistant with no password. Guest notes and templates stay in this browser. Sign in to access your saved workspace.</p>
         <div class="private-grid" id="moduleGrid">
           <button class="private-module module-button" id="openLogistics" type="button"><span class="module-icon">✎</span><span class="module-copy"><h2>Assistant</h2><p>Personal notes, message templates and work documents.</p></span><span class="module-status">Open →</span></button>
-          <article class="private-module"><span class="module-icon">↗</span><div class="module-copy"><h2>Rate Analysis</h2><p>Completed shipment history and intelligent freight rate analysis.</p></div><span class="module-status">Coming soon</span></article>
+          <button class="private-module module-button" id="openRateAnalysis" type="button"><span class="module-icon">↗</span><span class="module-copy"><h2>Rate Analysis</h2><p>Completed shipment history and a private freight rate calculator.</p></span><span class="module-status">Open →</span></button>
         </div>
         <div class="auth-state" id="authState">Checking authentication…</div>
         <button class="secondary-action" id="workspaceSignIn" type="button">Sign in to my workspace</button>
@@ -252,6 +253,16 @@
         </form>
       </section>
 
+      <section class="module-screen" id="rateAnalysisScreen" hidden>
+        <div class="module-screen-top"><button class="back-button" id="backFromRateAnalysis" type="button">← Workspace</button><span class="private-eyebrow">FREIGHT INTELLIGENCE</span></div>
+        <div class="module-heading"><div><h1>Rate Analysis</h1><p>Your actual booked trips and evidence-based carrier estimates.</p></div></div>
+        <div id="rateGuest" class="rate-panel" hidden>
+          <h2>Private shipment history</h2><p>Sign in to record shipments and see estimates. Client names and confirmed rates are not public.</p>
+          <button type="button" class="primary-action" id="rateSignIn">Sign in</button>
+        </div>
+        <div id="rateAnalysisMount"></div>
+      </section>
+
       <section class="module-screen" id="logisticsScreen" hidden>
         <div class="module-screen-top"><button class="back-button" id="backToWorkspace" type="button">← Workspace</button><span class="private-eyebrow">ASSISTANT</span></div>
         <div class="module-heading"><div><h1>Assistant</h1><p id="assistantStorage">Your personal notes and work templates.</p></div></div>
@@ -299,6 +310,6 @@
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
   <script src="/app.js?v=lingo-library-4"></script>
-  <script type="module" src="/auth.js?v=lingo-library-4"></script>
+  <script type="module" src="/auth.js?v=lingo-rates-1"></script>
 </body>
 </html>
