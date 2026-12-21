@@ -184,3 +184,31 @@
 @media(min-width:651px){.assistant-layout{grid-template-columns:112px minmax(0,1fr);gap:10px;margin-left:-5px}}
 @media(max-width:650px){.assistant-rail{justify-content:flex-start}.assistant-rail .note-tab{flex:0 0 auto;min-width:90px}}
 #logisticsScreen{margin-inline:0 auto}
+
+/* Split workspace without wasting space on wide screens. */
+#logisticsScreen{max-width:none;width:100%;margin-inline:0;padding-inline:clamp(14px,2.4vw,36px)}
+#logisticsScreen [hidden]{display:none}
+.assistant-views{display:flex;gap:8px;margin:0 0 16px}
+.assistant-views>.note-tab{min-height:37px;padding-inline:14px}
+.assistant-columns{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:15px;align-items:start}
+.assistant-column{min-width:0;background:#fff;border:1px solid #e1e6eb;border-radius:12px;padding:13px}
+.assistant-column-heading{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px}
+.assistant-column-heading h2{margin:0;font:700 16px Manrope,sans-serif}
+.assistant-column-heading .primary-action{flex-shrink:0}
+.assistant-column .template-categories{display:block}
+.assistant-column .template-category-tabs{margin-bottom:6px}
+.category-tools{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.category-tools .small-action{min-height:29px;font-size:12px}
+.assistant-column .notes-toolbar{margin:8px 0}
+.assistant-column .notes-search{flex:1;min-width:0}
+.assistant-column .note-group{margin-bottom:5px}
+.assistant-column .note-group h3{margin:0}
+.assistant-column .note-card{margin:0;padding:9px}
+.assistant-column .note-card-actions{justify-content:flex-end;align-items:center;gap:4px;flex-wrap:wrap}
+.assistant-column .note-card-top>div:first-child{min-width:0;overflow-wrap:anywhere}
+.assistant-column .note-body{margin:7px 0 0;max-height:120px;overflow:auto;overflow-wrap:anywhere}
+.assistant-column .note-card[data-pinned=true]{border-left:3px solid #6692c1}
+.assistant-column .note-card .note-icon{font-size:13px;min-width:28px}
+.category-tools .danger-icon,.note-card .danger-icon{color:#8f4545}
+@media(max-width:850px){.assistant-columns{grid-template-columns:1fr}}
+@media(max-width:650px){.assistant-column .note-card-actions{justify-content:flex-start}}

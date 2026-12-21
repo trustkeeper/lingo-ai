@@ -11,7 +11,8 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="icon" type="image/png" sizes="32x32" href="/lingo-favicon.png" />
-  <link rel="stylesheet" href="/styles.css?v=lingo-dialog-3" />
+  <link rel="stylesheet" href="/styles.css?v=lingo-library-4" />
+  <link rel="stylesheet" href="/assistant-documents.css?rev=4" />
 </head>
 <body>
   <div class="app-shell">
@@ -253,43 +254,27 @@
 
       <section class="module-screen" id="logisticsScreen" hidden>
         <div class="module-screen-top"><button class="back-button" id="backToWorkspace" type="button">← Workspace</button><span class="private-eyebrow">ASSISTANT</span></div>
-        <div class="module-heading"><div><h1>Assistant</h1><p id="assistantStorage">Your personal notes and work templates.</p></div><button class="primary-action" id="newNoteButton" type="button">＋ New note</button></div>
-        <div class="assistant-layout">
-          <div class="assistant-rail" role="group" aria-label="Assistant section">
-            <button class="note-tab active" data-kind="note" type="button" aria-pressed="true">Notes</button>
-            <button class="note-tab" data-kind="template" type="button" aria-pressed="false">Templates</button>
-          </div>
-          <div class="assistant-main">
-            <div class="template-categories" id="templateCategories" hidden>
-              <div id="templateCategoryTabs" class="template-category-tabs" role="group" aria-label="Template categories"></div>
-              <button type="button" class="small-action" id="addTemplateCategory">＋ Category</button>
-              <button type="button" class="small-action" id="renameTemplateCategory">Rename</button>
-              <form id="templateCategoryForm" class="category-edit" hidden>
-                <label for="templateCategoryName">Category name</label>
-                <input id="templateCategoryName" maxlength="60" required>
-                <button class="primary-action" type="submit">Save</button>
-                <button type="button" class="secondary-action" id="cancelTemplateCategory">Cancel</button>
-              </form>
-            </div>
-            <div class="notes-toolbar">
-              <input id="notesSearch" class="notes-search" type="search" placeholder="Search titles and content…" aria-label="Search entries">
-              <span class="pin-help">☆ Pin puts an entry at the top. ★ Unpin returns it to the list.</span>
-            </div>
+        <div class="module-heading"><div><h1>Assistant</h1><p id="assistantStorage">Your personal notes and work templates.</p></div></div>
+        <div class="assistant-views" role="group" aria-label="Assistant section">
+          <button type="button" class="note-tab active" data-assistant-view="entries" aria-pressed="true">Notes &amp; Templates</button>
+          <button type="button" class="note-tab" data-assistant-view="documents" aria-pressed="false">Documents</button>
+        </div>
+        <div id="assistantEntries">
         <form class="note-editor" id="noteForm" hidden>
           <div class="note-editor-heading"><h2 id="noteEditorTitle">New Entry</h2><div class="editor-heading-actions"><span id="noteSaveStatus" class="save-status" aria-live="polite">Not saved</span><button class="icon-close" id="cancelNote" type="button" aria-label="Close">×</button></div></div>
           <div class="note-fields-row">
             <label>Entry Type<select id="noteKind"><option value="note">Note</option><option value="template">Message Template</option></select></label>
-            <label>Category<input id="noteCategory" maxlength="60" list="assistantCategories" placeholder="e.g. Carrier replies, Client replies"></label>
+            <label>Category<input id="noteCategory" maxlength="60" list="assistantCategories" placeholder="Choose or type a category"></label>
             <datalist id="assistantCategories"><option value="Carrier"></option><option value="Customer"></option><option value="Others"></option></datalist>
           </div>
           <label>Title<input id="noteTitle" maxlength="160" placeholder="Short title" required></label>
           <label>Content<textarea id="noteBody" rows="7" maxlength="20000" placeholder="Write a note or message template…" required></textarea></label>
           <div class="note-editor-actions"><button class="secondary-action" id="deleteNoteButton" type="button" hidden>Delete</button><span class="editor-spacer"></span><button class="secondary-action" id="cancelNoteBottom" type="button">Cancel</button><button class="primary-action" id="saveNoteButton" type="submit">Save</button></div>
         </form>
-        <div class="notes-state" id="notesState">Loading entries…</div>
-        <div class="notes-list" id="notesList"></div>
-          </div>
+          <div class="notes-state" id="notesState" role="status" hidden></div>
+          <div id="notesList" class="assistant-columns"></div>
         </div>
+        <div id="assistantDocuments" hidden></div>
       </section>
     </main>
   </div>
@@ -313,7 +298,7 @@
   </section>
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
-  <script src="/app.js?v=lingo-dialog-3"></script>
-  <script type="module" src="/auth.js?v=lingo-dialog-3"></script>
+  <script src="/app.js?v=lingo-library-4"></script>
+  <script type="module" src="/auth.js?v=lingo-library-4"></script>
 </body>
 </html>
