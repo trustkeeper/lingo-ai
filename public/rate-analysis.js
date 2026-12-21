@@ -1,6 +1,7 @@
 import { estimateRate } from './rate-engine.js?rev=1';
-import { createRateHistory } from './rate-history.js?rev=1';
+import { createRateHistory } from './rate-history.js?rev=2';
 import { attachRoutePicker } from './rate-route.js?rev=1';
+import { attachRateLocations } from './rate-location.js?rev=2';
 
 const eur = new Intl.NumberFormat('en-IE',{style:'currency',currency:'EUR',maximumFractionDigits:0});
 const num = new Intl.NumberFormat('en-IE',{maximumFractionDigits:2});
@@ -131,7 +132,7 @@ export function mountRateAnalysis({root,supabase,userId,token,isCurrent}) {
   form.addEventListener('change',resetStaleDistance);
   const historyController=createRateHistory({
     root:root.querySelector('#rateHistoryPanel'),supabase,userId,isCurrent:alive,
-    routePicker: options=>chartPicker({...options,isCurrent:()=>alive()&&(options.isCurrent?.()??true)},token),
+    locationPicker: options=>attachRateLocations({...options,token,isCurrent:()=>alive()&&(options.isCurrent?.()??true)}),
     onRows:(loaded,status)=>{ if(alive()){rows=Array.isArray(loaded)?loaded:[];historyStatus=status??{ok:true};} }
   });
   const panels=[root.querySelector('#rateHistoryPanel'),root.querySelector('#rateCalculatorPanel')];

@@ -1,5 +1,6 @@
 import { handleRateMarket } from './rate-market-server.js';
 import { handleRateRoute } from './rate-route-server.js';
+import { handleRateGoogle } from './rate-google-server.js';
 
 
 const MAX_TEXT_CHARS = 12000;
@@ -771,10 +772,11 @@ async function handleApi(request, env) {
     });
   }
 
-  if (url.pathname === '/api/rate-route' || url.pathname === '/api/rate-market') {
+  if (['/api/rate-route','/api/rate-market','/api/rate-google'].includes(url.pathname)) {
     if (request.method !== 'POST') return json(405,{error:'Method not allowed.'},{'Cache-Control':'no-store'});
     if (isRateLimited(request.headers.get('CF-Connecting-IP') || 'unknown')) return json(429,{error:'Try again in a moment.'},{'Cache-Control':'no-store'});
     if (!await verifySupabaseUser(request,env)) return json(401,{error:'Sign in to use Rate Analysis.'},{'Cache-Control':'no-store'});
+    if (url.pathname === '/api/rate-google') return handleRateGoogle(request,env);
     return url.pathname === '/api/rate-route' ? handleRateRoute(request,env) : handleRateMarket(request,env);
   }
 

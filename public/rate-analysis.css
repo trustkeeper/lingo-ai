@@ -36,3 +36,10 @@
 .rate-history-metrics{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 @media(max-width:850px){.rate-calc-grid{grid-template-columns:1fr}}
 @media(max-width:420px){.rate-fields{grid-template-columns:repeat(2,minmax(0,1fr))}.rate-panel{padding:10px}}
+
+.rate-shipment-edit .rate-checkbox, .rate-shipment-edit .rate-compact-flags label{display:inline-flex!important;flex-direction:row;align-items:center;gap:6px;min-height:32px}
+.rate-shipment-edit .rate-checkbox input,.rate-shipment-edit .rate-compact-flags input{margin:0}
+.rate-shipment-edit .rate-compact-flags{display:flex;align-items:center;flex-wrap:wrap;gap:12px}
+.rate-history-editor .rate-shipment-edit{scroll-margin-block-start:18px}
+.rate-location-status:not(:empty){border-left:2px solid #83a6c4;padding:4px 8px;color:#415b73}
+.rate-history-heading{justify-content:space-between}

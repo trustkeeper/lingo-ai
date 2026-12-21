@@ -2,7 +2,7 @@ const VEHICLES = Object.freeze({
   '3.5t': '3.5 t van', '6m': '6 m', '7m': '7 m', '8m': '8 m', '9m': '9 m',
   '13.6m': '13.6 m', other: 'Other'
 });
-const BODIES = Object.freeze({ curtain: 'Curtain', reefer: 'Reefer', box: 'Box', other: 'Other' });
+const BODIES = Object.freeze({ curtain: 'Curtain', reefer: 'Frigo', box: 'Box', other: 'Other' });
 const SELECT_FIELDS = 'id,user_id,sale_date,origin_country,origin_postcode,destination_country,destination_postcode,distance_km,carrier_price,customer_price,vehicle_type,body_type,load_details,client_name,notes';
 const PAGE_SIZE = 100;
 const ROW_CAP = 5000;
@@ -44,6 +44,56 @@ function normalizeCode(value) {
 function canonicalCountry(value) {
   const country = String(value || '').trim().toUpperCase();
   return country === 'UK' ? 'GB' : country;
+}
+const ISO_COUNTRIES = new Set(('AD AE AF AG AI AL AM AO AQ AR AS AT AU AW AX AZ BA BB BD BE BF BG BH BI BJ BL BM BN BO BQ BR BS BT BV BW BY BZ CA CC CD CF CG CH CI CK CL CM CN CO CR CU CV CW CX CY CZ DE DJ DK DM DO DZ EC EE EG EH ER ES ET FI FJ FK FM FO FR GA GB GD GE GF GG GH GI GL GM GN GP GQ GR GS GT GU GW GY HK HM HN HR HT HU ID IE IL IM IN IO IQ IR IS IT JE JM JO JP KE KG KH KI KM KN KP KR KW KY KZ LA LB LC LI LK LR LS LT LU LV LY MA MC MD ME MF MG MH MK ML MM MN MO MP MQ MR MS MT MU MV MW MX MY MZ NA NC NE NF NG NI NL NO NP NR NU NZ OM PA PE PF PG PH PK PL PM PN PR PS PT PW PY QA RE RO RS RU RW SA SB SC SD SE SG SH SI SJ SK SL SM SN SO SR SS ST SV SX SY SZ TC TD TF TG TH TJ TK TL TM TN TO TR TT TV TW TZ UA UG UM US UY UZ VA VC VE VG VI VN VU WF WS XK YE YT ZA ZM ZW').split(' '));
+const countryNames = new Map();
+for (const language of ['en','pl','ru','de','fr','pt','sr']) {
+  try {
+    const display = new Intl.DisplayNames(language,{type:'region',fallback:'none'});
+    for (const code of ISO_COUNTRIES) {
+      const label = display.of(code);
+      if (label) countryNames.set(label.toLowerCase(),code);
+    }
+  } catch {}
+}
+for (const [label,code] of [['uk','GB'],['great britain','GB'],['england','GB'],['usa','US'],['czech republic','CZ']]) countryNames.set(label,code);
+
+export function parseShipmentLocation(value,countryOverride='') {
+  const raw = text(value).normalize('NFKC').replace(/\s+/g,' ');
+  let city = raw, country = canonicalCountry(countryOverride);
+  if (!ISO_COUNTRIES.has(country)) country='';
+  const parts = raw.split(/[,;]+/).map(x=>x.trim()).filter(Boolean);
+  if (parts.length > 1) {
+    for (const edge of [parts.length-1,0]) {
+      const part = parts[edge];
+      const key = canonicalCountry(part);
+      const code = ISO_COUNTRIES.has(key) ? key : countryNames.get(part.toLowerCase());
+      if (code) {country ||= code; parts.splice(edge,1); city=parts.join(', ');break;}
+    }
+  }
+  const short = city.match(/^([A-Za-z]{2})(?=[ 0-9-]|$)[ -]*/);
+  if (short && (short[1]===short[1].toUpperCase() || /^[0-9]/.test(city.slice(short[0].length))) && ISO_COUNTRIES.has(canonicalCountry(short[1]))) {
+    country ||= canonicalCountry(short[1]); city=city.slice(short[0].length);
+  } else {
+    const tokens = city.split(/\s+/);
+    for(let i=Math.min(4,tokens.length-1);i>0;i--) {
+      const label=tokens.slice(0,i).join(' ').toLowerCase(), code=countryNames.get(label);
+      if (code) {country ||= code;city=tokens.slice(i).join(' ');break;}
+    }
+  }
+  let postcode='';
+  // Prefer distinctly formatted codes. An unqualified numeric token must be
+  // at least four digits, so city districts are not guessed to be postcodes.
+  const formats=country==='IE'?/^[A-Za-z][0-9A-Za-z]{2}\s?[0-9A-Za-z]{4}(?=$|[,\s])/:country==='GB'?/^[A-Z]{1,2}\d[A-Z0-9]?\s*\d[A-Z]{2}(?=$|[,\s])/i:
+    country==='NL'?/^\d{4}(?: ?[A-Za-z]{2})?(?=$|[,\s])/:country==='PL'?/^\d{2}[- ]?\d{3}(?=$|[,\s])/:country==='PT'?/^\d{4}(?:[- ]\d{3})?(?=$|[,\s])/:
+    country ? /^\d{4,8}(?:-\d{3,4})?(?=$|[,\s])/ : /^\d{4,8}(?:-\d{3,4})?(?=$|[,\s])/;
+  const partial=country==='IE'?city.match(/^[A-Z][0-9A-Z]{2}(?=$|[,\s])/i):country?city.match(/^\d{1,3}(?=$|[,\s])/):null;
+  const postal=city.match(formats)||partial;
+  if (postal) {postcode=postal[0].toUpperCase();city=city.slice(postal[0].length).replace(/^[,\s]+/,'');}
+  return {country,postcode,city,raw};
+}
+function locationText(country, postcode, city) {
+  return [country,postcode,city].filter(Boolean).join(' ');
 }
 function text(value) { return String(value ?? '').trim(); }
 function printableDate(value) {
@@ -95,23 +145,22 @@ function csvCell(value) {
 
 export function shipmentsCsv(rows) {
   const matrix = [[
-    'Sale date', 'Origin country', 'Origin postcode', 'Destination country', 'Destination postcode',
-    'Distance (km)', 'Distance source', 'Carrier (EUR)', 'Customer (EUR)', 'Margin (EUR)',
-    'Carrier EUR/km', 'Customer EUR/km', 'Carrier vs EUR 1/km (EUR)', 'Client', 'Vehicle', 'Body',
-    'Cargo (t)', 'Loading metres', 'ADR', 'Tail lift', 'Temperature (C)', 'Return-load outlook', 'Notes'
+    'Sale date', 'Origin country', 'Origin postcode', 'Loading city', 'Destination country', 'Destination postcode', 'Delivery city',
+    'Distance (km)', 'Distance source', 'Carrier price (EUR)',
+    'Carrier EUR/km', 'Carrier vs EUR 1/km (EUR)', 'Client', 'Carrier name', 'Vehicle', 'Body',
+    'Cargo (t)', 'Loading metres', 'ADR', 'Tail lift', 'Notes'
   ]];
   for (const row of rows) {
     const m = shipmentMetrics(row);
     const d = detailsOf(row);
     matrix.push([
-      row.sale_date, row.origin_country, row.origin_postcode, row.destination_country, row.destination_postcode,
-      finiteNumber(row.distance_km), d.distance_source, finiteNumber(row.carrier_price), finiteNumber(row.customer_price), m.margin,
+      row.sale_date, row.origin_country, row.origin_postcode, d.origin_city, row.destination_country, row.destination_postcode, d.destination_city,
+      finiteNumber(row.distance_km), d.distance_source, finiteNumber(row.carrier_price),
       m.carrierPerKm === null ? null : Math.round(m.carrierPerKm * 10000) / 10000,
-      m.customerPerKm === null ? null : Math.round(m.customerPerKm * 10000) / 10000,
-      m.vsEuroPerKm, row.client_name, row.vehicle_type, row.body_type,
+      m.vsEuroPerKm, row.client_name, d.carrier_name, d.vehicle_other||row.vehicle_type, d.body_other||row.body_type,
       finiteNumber(d.weight_t), finiteNumber(d.loading_m),
       typeof d.adr === 'boolean' ? (d.adr ? 'Yes' : 'No') : '',
-      typeof d.tail_lift === 'boolean' ? (d.tail_lift ? 'Yes' : 'No') : '', finiteNumber(d.temperature), d.return_load, row.notes
+      typeof d.tail_lift === 'boolean' ? (d.tail_lift ? 'Yes' : 'No') : '', row.notes
     ]);
   }
   return '\uFEFF' + matrix.map(row => row.map(csvCell).join(';')).join('\r\n') + '\r\n';
@@ -173,18 +222,19 @@ function displayAmountKms(row) {
   return row.distance_km == null ? '—' : `${number(row.distance_km)} km`;
 }
 function laneText(row) {
-  return `${row.origin_country || ''} ${row.origin_postcode || ''} → ${row.destination_country || ''} ${row.destination_postcode || ''}`.trim();
+  const d=detailsOf(row);
+  return [locationText(row.origin_country,row.origin_postcode,d.origin_city),locationText(row.destination_country,row.destination_postcode,d.destination_city)].join(' → ');
 }
 function loadLabel(row) {
   const d = detailsOf(row);
-  return [VEHICLES[row.vehicle_type] || row.vehicle_type, BODIES[row.body_type] || row.body_type,
+  return [d.vehicle_other || VEHICLES[row.vehicle_type] || row.vehicle_type, d.body_other || BODIES[row.body_type] || row.body_type,
     finiteNumber(d.weight_t) !== null ? `${number(d.weight_t)} t` : '',
     finiteNumber(d.loading_m) !== null ? `${number(d.loading_m)} m` : '',
     d.adr ? 'ADR' : '', d.tail_lift ? 'Tail lift' : '', finiteNumber(d.temperature) !== null ? `${d.temperature} °C` : ''
   ].filter(Boolean).join(' · ');
 }
 
-export function createRateHistory({root, supabase, userId, routePicker, onRows, isCurrent = () => true}) {
+export function createRateHistory({root, supabase, userId, routePicker, locationPicker, onRows, isCurrent = () => true}) {
   if (!root || !userId || !supabase?.from) throw new TypeError('Shipment history requires a private workspace and user ID.');
   let disposed = false, rows = [], matches = [], visibleLimit = VIEW_PAGE_SIZE, loading = false;
   let controller, editClosing, editorState, writing = false, loadNumber = 0, capped = false, historyError = '';
@@ -225,7 +275,7 @@ export function createRateHistory({root, supabase, userId, routePicker, onRows, 
     return Object.fromEntries(Object.entries(filterFields).map(([name, f]) => [name, f.field.value]));
   }
   function tableFor(items) {
-    const labels = ['Route / client', 'Vehicle / cargo', 'Distance', 'Carrier', 'Customer', 'Margin', 'Carrier €/km', 'Over €1/km', 'Actions'];
+    const labels = ['Route / client', 'Vehicle / cargo', 'Distance', 'Carrier price', 'Carrier €/km', 'Over €1/km', 'Actions'];
     const table = el('table', { class: 'rate-table' }, el('thead',{}, el('tr', {},
       ...labels.map(label => el('th', { scope:'col' }, label)))));
     const body = el('tbody');
@@ -239,7 +289,8 @@ export function createRateHistory({root, supabase, userId, routePicker, onRows, 
       edit.addEventListener('click', () => openEditor(row));
       remove.addEventListener('click', () => deleteShipment(row));
       const route = [el('strong',{},laneText(row))];
-      if (row.client_name) route.push(el('small',{class:'rate-note'},row.client_name));
+      if (row.client_name) route.push(el('small',{class:'rate-note'},'Client: '+row.client_name));
+      if (detailsOf(row).carrier_name) route.push(el('small',{class:'rate-note'},'Carrier: '+detailsOf(row).carrier_name));
       if (row.notes) route.push(el('details',{},el('summary',{},'Notes'),el('p',{},row.notes)));
       const d = detailsOf(row);
       body.append(el('tr',{},
@@ -247,8 +298,6 @@ export function createRateHistory({root, supabase, userId, routePicker, onRows, 
         el('td',{},loadLabel(row) || '—'),
         el('td',{title:d.distance_source || undefined},displayAmountKms(row)),
         el('td',{},euro(row.carrier_price)),
-        el('td',{},euro(row.customer_price)),
-        el('td',{},euro(m.margin)),
         el('td',{},m.carrierPerKm == null ? '—' : euro(m.carrierPerKm)),
         el('td',{},m.vsEuroPerKm != null && m.vsEuroPerKm > 0 ? '+' + euro(m.vsEuroPerKm) : euro(m.vsEuroPerKm)),
         el('td',{},el('div',{class:'rate-actions'},edit,remove))));
@@ -292,7 +341,7 @@ export function createRateHistory({root, supabase, userId, routePicker, onRows, 
       more.addEventListener('click', () => { visibleLimit += VIEW_PAGE_SIZE; paint(); });
       results.append(more);
     }
-    if (rows.length) results.append(el('p',{class:'rate-note'},'Over €1/km = carrier price minus distance × €1/km. Margin = customer price minus carrier price.'));
+    if (rows.length) results.append(el('p',{class:'rate-note'},'Over €1/km = carrier price minus distance × €1/km.'));
   }
 
   async function refresh() {
@@ -331,29 +380,37 @@ export function createRateHistory({root, supabase, userId, routePicker, onRows, 
   }
   function openEditor(row = null) {
     if (!alive() || loading || writing) return;
-    if (editorState) { editHost.querySelector('input')?.focus(); return; }
+    if (editorState) {
+      if (editorState.id === (row?.id ?? null)) { editHost.querySelector('input')?.focus(); return; }
+      if (editorState.dirty && !confirm('Discard the changes in the open shipment editor?')) return;
+      closeEditor();
+    }
     const d = detailsOf(row || {});
-    const form = el('form', { class: 'rate-panel rate-shipment-edit', 'aria-label': row ? 'Edit shipment' : 'Add shipment' });
+    const form = el('form', { class:'rate-panel rate-shipment-edit', 'aria-label':row ? 'Edit shipment' : 'Add shipment' });
     const formStatus = el('p', { role:'status', class:'rate-note' });
     const f = {
       sale_date: input('sale_date','Sale date', {type:'date', required:'', max:localDay(), value:row?.sale_date || localDay()}),
-      origin_country: input('origin_country','Origin country', {required:'', maxlength:'2', pattern:'[A-Za-z]{2}', placeholder:'FR', value:row?.origin_country || '' }),
-      origin_postcode: input('origin_postcode','Origin postcode', {required:'', maxlength:'12', placeholder:'75001', value:row?.origin_postcode || '' }),
-      destination_country: input('destination_country','Destination country', {required:'', maxlength:'2', pattern:'[A-Za-z]{2}', placeholder:'PL', value:row?.destination_country || '' }),
-      destination_postcode: input('destination_postcode','Destination postcode', {required:'', maxlength:'12', placeholder:'00-001', value:row?.destination_postcode || '' }),
-      distance_km: input('distance_km','Distance (km)', {type:'number', step:'0.1', min:'0.1', max:'100000', required:'', value:row?.distance_km ?? ''}),
+      origin: input('origin','Loading', {required:'', maxlength:'120', placeholder:'e.g. FR 75001 or Paris', value:locationText(row?.origin_country,row?.origin_postcode,d.origin_city)}),
+      destination: input('destination','Delivery', {required:'', maxlength:'120', placeholder:'e.g. PL 00-001 or Warsaw', value:locationText(row?.destination_country,row?.destination_postcode,d.destination_city)}),
+      distance_km: input('distance_km','Distance (km)', {type:'number', step:'0.1', min:'0.1', max:'100000', value:row?.distance_km ?? '', placeholder:'Optional'}),
       carrier_price: input('carrier_price','Carrier price (EUR)', {type:'number', step:'0.01', min:'0.01', max:'10000000', required:'', value:row?.carrier_price ?? ''}),
-      customer_price: input('customer_price','Customer price (EUR)', {type:'number', step:'0.01', min:'0.01', max:'10000000', value:row?.customer_price ?? ''}),
-      vehicle_type: select('vehicle_type','Vehicle', [['','Choose a vehicle'], ...Object.entries(VEHICLES)], row?.vehicle_type || '', true),
-      body_type: select('body_type','Body', [['','Choose a body'], ...Object.entries(BODIES)], row?.body_type || '', true),
+      vehicle_type: select('vehicle_type','Vehicle', [['','Choose a vehicle'], ...Object.entries(VEHICLES)], row ? row.vehicle_type || '' : '13.6m', true),
+      vehicle_other: input('vehicle_other','Other vehicle name', {maxlength:'80', value:d.vehicle_other || ''}),
+      body_type: select('body_type','Type', [['','Choose a type'], ...Object.entries(BODIES)], row ? row.body_type || '' : 'curtain', true),
+      body_other: input('body_other','Other type name', {maxlength:'80', value:d.body_other || ''}),
       client_name: input('client_name','Client (optional)', {maxlength:'160', value:row?.client_name || ''}),
-      weight_t: input('weight_t','Cargo weight (t)', {type:'number', step:'0.001', min:'0', max:'200', value:d.weight_t ?? ''}),
-      loading_m: input('loading_m','Loading metres', {type:'number', step:'0.01', min:'0', max:'25', value:d.loading_m ?? ''}),
-      temperature: input('temperature','Temperature (°C)', {type:'number', step:'0.1', min:'-100', max:'100', value:d.temperature ?? ''}),
-      return_load: select('return_load','Return-load outlook (optional)', [['','Unknown'],['easy','Easy'],['normal','Normal'],['hard','Hard']], d.return_load || ''),
+      carrier_name: input('carrier_name','Carrier (optional)', {maxlength:'160', value:d.carrier_name || ''}),
+      weight_t: input('weight_t','Weight (t)', {type:'number', step:'0.001', min:'0', max:'200', value:row ? d.weight_t ?? '' : '24'}),
+      loading_m: input('loading_m','LDM', {type:'number', step:'0.01', min:'0', max:'25', value:row ? d.loading_m ?? '' : '13.6'}),
       adr: check('adr','ADR',d.adr === true),
       tail_lift: check('tail_lift','Tail lift',d.tail_lift === true)
     };
+    const manualCountry = {
+      origin:input('origin_country','Loading country code', {maxlength:'2',pattern:'[A-Za-z]{2}',placeholder:'FR'}),
+      destination:input('destination_country','Delivery country code', {maxlength:'2',pattern:'[A-Za-z]{2}',placeholder:'PL'})
+    };
+    const countryOptions=el('details',{},el('summary',{},'Country codes (optional)'),
+      el('div',{class:'rate-fields'},manualCountry.origin.wrap,manualCountry.destination.wrap));
     const remarks = el('textarea',{name:'notes', rows:'2', maxlength:'3000'});
     remarks.value = row?.notes || '';
     const routeHost = el('div',{class:'rate-history-route'});
@@ -361,93 +418,98 @@ export function createRateHistory({root, supabase, userId, routePicker, onRows, 
     const metrics = el('p',{class:'rate-note rate-history-metrics','aria-live':'polite'});
     const save = button(row ? 'Save shipment' : 'Add completed shipment','submit','primary-action');
     const cancel = button('Cancel');
-    const formState = {};
+    const formState = {id:row?.id??null, dirty:false};
     let distanceSource = row?.distance_km != null ? text(d.distance_source) || 'manual' : null;
-    let knownRoute, routeLookup, distanceRevision = 0;
     const liveForm = () => alive() && editorState === formState;
     const getValue = k => f[k].field.value.trim();
-    const laneFields = ['origin_country','origin_postcode','destination_country','destination_postcode'];
-    const route = () => ({ ...Object.fromEntries(laneFields
-      .map(k => [k, k.endsWith('country') ? canonicalCountry(getValue(k)) : getValue(k).toUpperCase()])), vehicle_type:getValue('vehicle_type') });
-    function setRouteSource() {
-      routeSource.textContent = distanceSource === 'manual' ? 'Distance: manually entered.'
-        : distanceSource ? `Distance source: ${distanceSource}. You can override it.` : 'Enter actual distance, or choose an approximate route.';
-    }
-    function preview() {
-      const m = shipmentMetrics({distance_km:getValue('distance_km'), carrier_price:getValue('carrier_price'), customer_price:getValue('customer_price')});
-      metrics.textContent = `Margin: ${euro(m.margin)} · Carrier €/km: ${euro(m.carrierPerKm)} · Over €1/km: ${euro(m.vsEuroPerKm)}`;
-      setRouteSource();
-    }
-    let routeClean;
-    knownRoute = JSON.stringify(route());
-    editorState = formState;
-    form.append(el('h3',{},row ? 'Edit shipment' : 'New completed shipment'),
-      el('div',{class:'rate-fields'},...Object.values(f).map(field=>field.wrap)),
-      routeHost,routeSource,el('label',{},'Notes (optional)',remarks),metrics,formStatus,
-      el('div',{class:'rate-actions'},save,cancel));
-    editHost.replaceChildren(form);
-    if (typeof routePicker === 'function') {
-      try {
-        routeClean = routePicker({
-          host:routeHost,
-          getRoute: () => { const data = route(); routeLookup = {key:JSON.stringify(data),distanceRevision}; return data; },
-          onDistance: (km, source) => {
-            if (!liveForm() || writing || !routeLookup || routeLookup.key !== JSON.stringify(route()) || routeLookup.distanceRevision !== distanceRevision) return;
-            const distance = finiteNumber(km);
-            if (distance === null || distance < .1 || distance > 100000) return;
-            f.distance_km.field.value = String(Math.round(distance*10)/10);
-            distanceSource = text(source).slice(0,100) || 'route estimate';
-            preview();
-          },
-          isCurrent: liveForm
-        });
-      } catch {
-        routeHost.textContent = 'Route lookup is unavailable. Enter the distance manually.';
+    const getPlace = side => {
+      const current=getValue(side),override=manualCountry[side].field.value;
+      if(row && !override && current===locationText(row[side+'_country'],row[side+'_postcode'],d[side+'_city'])) {
+        return {country:row[side+'_country']||'',postcode:row[side+'_postcode']||'',city:d[side+'_city']||''};
+      }
+      return parseShipmentLocation(current,override);
+    };
+    const route = () => {
+      const o=getPlace('origin'),t=getPlace('destination');
+      return {origin_country:o.country,origin_postcode:o.postcode,destination_country:t.country,
+        destination_postcode:t.postcode,vehicle_type:getValue('vehicle_type')};
+    };
+    function enableCustomLabels() {
+      for (const [type,name] of [['vehicle_type','vehicle_other'],['body_type','body_other']]) {
+        const custom = getValue(type) === 'other';
+        f[name].wrap.hidden = !custom;
+        f[name].field.disabled = !custom;
+        f[name].field.required = custom;
       }
     }
+    function preview() {
+      const m = shipmentMetrics({distance_km:getValue('distance_km'), carrier_price:getValue('carrier_price')});
+      metrics.textContent = `Carrier €/km: ${euro(m.carrierPerKm)} · Over €1/km: ${euro(m.vsEuroPerKm)}`;
+      routeSource.textContent = distanceSource ? `Recorded distance: ${distanceSource}.`
+        : 'Enter actual distance if known. Route suggestions are not saved.';
+    }
+    editorState = formState;
+    form.append(el('h3',{},row ? 'Edit shipment' : 'New completed shipment'),
+      el('div',{class:'rate-fields'},...Object.entries(f).filter(([k])=>!['adr','tail_lift'].includes(k)).map(([,field])=>field.wrap)),
+      el('div',{class:'rate-compact-flags'},f.adr.wrap,f.tail_lift.wrap),
+      countryOptions,routeHost,routeSource,el('label',{},'Notes (optional)',remarks),metrics,formStatus,
+      el('div',{class:'rate-actions'},save,cancel));
+    editHost.replaceChildren(form);
+    let routeClean;
+    try {
+      if (typeof locationPicker === 'function') {
+        routeClean = locationPicker({originInput:f.origin.field,destinationInput:f.destination.field,
+          originCountry:manualCountry.origin.field,destinationCountry:manualCountry.destination.field,
+          distanceInput:f.distance_km.field,isCurrent:liveForm,statusHost:routeHost});
+      } else if (typeof routePicker === 'function') {
+        routeClean = routePicker({host:routeHost,getRoute:route,isCurrent:liveForm,onDistance:(km)=>{
+          if (!liveForm() || !Number.isFinite(Number(km)) || Number(km)<=0) return;
+          f.distance_km.field.placeholder = `Approx. ${Math.round(Number(km))} km · enter actual km`;
+        }});
+      }
+    } catch { routeHost.textContent = 'Route lookup is unavailable. Enter the distance manually.'; }
     editClosing = () => {
       if (typeof routeClean === 'function') routeClean();
+      else if (typeof routeClean?.destroy === 'function') routeClean.destroy();
       else if (typeof routeClean?.dispose === 'function') routeClean.dispose();
     };
     form.addEventListener('input', event => {
-      if (event.target.name === 'distance_km') {
-        distanceRevision++;
-        distanceSource = getValue('distance_km') ? 'manual' : null;
-      } else if (Object.hasOwn(route(),event.target.name)) {
-        const key = JSON.stringify(route());
-        if (key !== knownRoute && distanceSource && distanceSource !== 'manual') {
-          f.distance_km.field.value = '';
-          distanceSource = null;
-          distanceRevision++;
-        }
-        knownRoute = key;
-      }
+      formState.dirty = true;
+      if (event.target.name === 'distance_km') distanceSource = getValue('distance_km') ? 'manual' : null;
+      enableCustomLabels();
       preview();
     });
     cancel.addEventListener('click', () => { if (!writing) closeEditor(); });
+    enableCustomLabels();
     form.addEventListener('submit',async event => {
       event.preventDefault();
       if (!liveForm() || writing || !form.reportValidity()) return;
       const sale_date = getValue('sale_date');
-      const {vehicle_type, ...lane} = route();
+      const o=getPlace('origin'),t=getPlace('destination'),vehicle_type=getValue('vehicle_type'),body_type=getValue('body_type');
       if (!validDate(sale_date) || sale_date > localDay()) { formStatus.textContent = 'Enter a valid sale date no later than today.'; return; }
-      if (!/^[A-Z]{2}$/.test(lane.origin_country) || !/^[A-Z]{2}$/.test(lane.destination_country) ||
-        !/^[A-Z0-9][A-Z0-9 -]{0,11}$/.test(lane.origin_postcode) || !/^[A-Z0-9][A-Z0-9 -]{0,11}$/.test(lane.destination_postcode)) {
-        formStatus.textContent = 'Use two-letter country codes and enter both full postcodes.';
-        return;
+      if ((!o.city && !o.postcode) || (!t.city && !t.postcode)) {
+        formStatus.textContent = 'Enter a city or postcode for Loading and Delivery.';return;
       }
+      for (const item of Object.values(manualCountry)) {
+        if(item.field.value && !ISO_COUNTRIES.has(canonicalCountry(item.field.value))) {
+          formStatus.textContent = 'Use a valid country code, or leave it empty.';return;
+        }
+      }
+      const confirmedDistance = routeClean?.isProviderDistance?.() ? null : finiteNumber(getValue('distance_km'));
       const payload = {
-        sale_date,...lane,distance_km:finiteNumber(getValue('distance_km')),
-        carrier_price:finiteNumber(getValue('carrier_price')),customer_price:finiteNumber(getValue('customer_price')),
-        vehicle_type,body_type:getValue('body_type'),
+        sale_date,origin_country:o.country,origin_postcode:o.postcode,destination_country:t.country,destination_postcode:t.postcode,
+        distance_km:confirmedDistance,carrier_price:finiteNumber(getValue('carrier_price')),
+        vehicle_type,body_type,
         client_name:getValue('client_name')||null,notes:remarks.value.trim()||null,
         load_details:{...d,weight_t:finiteNumber(getValue('weight_t')),loading_m:finiteNumber(getValue('loading_m')),
-          temperature:finiteNumber(getValue('temperature')),adr:f.adr.field.checked,tail_lift:f.tail_lift.field.checked,
-          distance_source:distanceSource||'manual',return_load:getValue('return_load')||null}
+          adr:f.adr.field.checked,tail_lift:f.tail_lift.field.checked,
+          distance_source:confirmedDistance!==null ? distanceSource||'manual' : null,origin_city:o.city||null,destination_city:t.city||null,
+          carrier_name:getValue('carrier_name')||null,vehicle_other:vehicle_type==='other'?getValue('vehicle_other'):null,
+          body_other:body_type==='other'?getValue('body_other'):null}
       };
-      if (payload.distance_km <= 0 || payload.carrier_price <= 0 || !Object.hasOwn(VEHICLES,payload.vehicle_type) || !Object.hasOwn(BODIES,payload.body_type)) {
-        formStatus.textContent = 'Check distance, carrier price, vehicle and body.';
-        return;
+      if (payload.carrier_price <= 0 || !Object.hasOwn(VEHICLES,payload.vehicle_type) || !Object.hasOwn(BODIES,payload.body_type) ||
+        (vehicle_type==='other'&&!payload.load_details.vehicle_other) || (body_type==='other'&&!payload.load_details.body_other)) {
+        formStatus.textContent='Check carrier price, vehicle and type.';return;
       }
       const editing = row !== null;
       const controls = [...form.querySelectorAll('input, textarea, select, button')].map(node => [node,node.disabled]);
@@ -477,7 +539,7 @@ export function createRateHistory({root, supabase, userId, routePicker, onRows, 
       }
     });
     preview();
-    form.scrollIntoView({block:'nearest'});
+    form.scrollIntoView({block:'start'});
     f.sale_date.field.focus({preventScroll:true});
   }
   async function deleteShipment(row) {
