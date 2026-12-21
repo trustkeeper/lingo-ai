@@ -5,6 +5,7 @@ const source = document.getElementById('sourceText');
 const translateBtn = document.getElementById('translateBtn');
 const improveBtn = document.getElementById('improveBtn');
 const targetSelect = document.getElementById('targetLanguage');
+const languageTabs = [...document.querySelectorAll('.language-tabs [data-language]')];
 const targetName = document.getElementById('targetLanguageName');
 const targetFlag = document.getElementById('targetLanguageFlag');
 const resultElement = document.getElementById('translationResult');
@@ -44,11 +45,8 @@ function updateTargetUI() {
   targetName.textContent = lang.name;
   targetFlag.src = lang.flag;
   targetFlag.alt = `${lang.name} flag`;
-  const pickerName = document.getElementById('languagePickerName');
-  if (pickerName) pickerName.textContent = lang.name;
-  document.querySelectorAll('#languagePickerMenu [data-language]').forEach(option => {
-    option.classList.toggle('selected', option.dataset.language === targetSelect.value);
-    option.setAttribute('aria-selected', option.dataset.language === targetSelect.value ? 'true' : 'false');
+  languageTabs.forEach(option => {
+    option.setAttribute('aria-pressed', String(option.dataset.language === targetSelect.value));
   });
   if (!lastTranslation) {
     resultElement.textContent = lang.placeholder;
@@ -58,33 +56,24 @@ function updateTargetUI() {
   resultHint.textContent = `Source language detected automatically · Target: ${lang.name}`;
 }
 function chooseTargetLanguage(language) {
-  if (!languages[language]) return;
+  if (busy || !Object.hasOwn(languages, language) || language === targetSelect.value) return;
   targetSelect.value = language;
   lastTranslation = '';
   improveBtn.disabled = true;
+  document.getElementById('copyTranslation').disabled = true;
+  document.getElementById('checkNumbers').disabled = true;
+  document.getElementById('qualityReport').hidden = true;
+  if (resultElement.isContentEditable) {
+    resultElement.contentEditable = 'false';
+    document.getElementById('editResult').hidden = false;
+    document.getElementById('saveEdit').hidden = true;
+    document.getElementById('cancelEdit').hidden = true;
+  }
   updateTargetUI();
   resultStatus.textContent = 'Ready for translation';
   resultStatus.classList.remove('ready');
-  document.getElementById('languagePickerMenu').hidden = true;
-  document.getElementById('languagePickerTrigger').setAttribute('aria-expanded', 'false');
 }
-const languagePickerTrigger = document.getElementById('languagePickerTrigger');
-const languagePickerMenu = document.getElementById('languagePickerMenu');
-languagePickerTrigger.addEventListener('click', () => {
-  languagePickerMenu.hidden = !languagePickerMenu.hidden;
-  languagePickerTrigger.setAttribute('aria-expanded', String(!languagePickerMenu.hidden));
-});
-languagePickerMenu.addEventListener('click', event => {
-  const option = event.target.closest('[data-language]');
-  if (option) chooseTargetLanguage(option.dataset.language);
-});
-document.addEventListener('click', event => {
-  if (!event.target.closest('#languagePicker')) {
-    languagePickerMenu.hidden = true;
-    languagePickerTrigger.setAttribute('aria-expanded', 'false');
-  }
-});
-targetSelect.addEventListener('change', () => chooseTargetLanguage(targetSelect.value));
+languageTabs.forEach(tab => tab.addEventListener('click', () => chooseTargetLanguage(tab.dataset.language)));
 updateTargetUI();
 
 source.addEventListener('input', () => {
@@ -159,6 +148,7 @@ document.getElementById('clearSource').addEventListener('click', () => {
 });
 function setBusy(value, label) {
   busy = value; translateBtn.disabled = value; improveBtn.disabled = value || !lastTranslation;
+  languageTabs.forEach(tab => { tab.disabled = value; });
   translateBtn.querySelector('span:nth-child(2)').textContent = value ? label : 'Translate';
   if (value) { resultStatus.textContent = 'AI is working…'; resultStatus.classList.remove('ready'); }
 }
@@ -271,15 +261,50 @@ const pdfSecondRow = document.getElementById('pdfSecondRow');
 const qaStatus = document.getElementById('qaStatus');
 const qaAnswer = document.getElementById('qaAnswer');
 const compareButton = document.getElementById('comparePdfs');
+const askButton = document.getElementById('askPdf');
+const qaPdfSource = document.getElementById('qaPdfSource');
+const qaTextSource = document.getElementById('qaTextSource');
+const qaSourceText = document.getElementById('qaSourceText');
+const qaQuestion = document.getElementById('pdfQuestion');
+const useQaPdf = document.getElementById('useQaPdf');
+const useQaText = document.getElementById('useQaText');
+let qaMode = 'pdf';
+let qaBusy = false;
+let qaInputVersion = 0;
+function showQaSelectionStatus() {
+  qaStatus.textContent = qaMode === 'text'
+    ? (qaSourceText.value.trim() ? 'Text ready' : 'Paste your text')
+    : (selectedPdf && selectedPdf2 ? 'Two PDFs selected' : (selectedPdf || selectedPdf2) ? 'PDF selected' : 'No document selected');
+}
+function invalidateQaResult() {
+  qaInputVersion++;
+  qaAnswer.hidden = true;
+  if (!qaBusy) showQaSelectionStatus();
+}
+function selectQaMode(mode) {
+  if (qaBusy || qaMode === mode) return;
+  qaMode = mode;
+  const textMode = mode === 'text';
+  useQaText.setAttribute('aria-pressed', String(textMode));
+  useQaPdf.setAttribute('aria-pressed', String(!textMode));
+  qaTextSource.hidden = !textMode;
+  qaPdfSource.hidden = textMode;
+  compareButton.hidden = textMode;
+  compareButton.disabled = textMode || !(selectedPdf && selectedPdf2);
+  invalidateQaResult();
+}
+useQaPdf.addEventListener('click', () => selectQaMode('pdf'));
+useQaText.addEventListener('click', () => selectQaMode('text'));
+qaSourceText.addEventListener('input', invalidateQaResult);
+qaQuestion.addEventListener('input', invalidateQaResult);
 
 function refreshPdfSelection() {
   document.getElementById('pdfName').textContent = selectedPdf?.name || 'No first PDF';
   document.getElementById('pdfSecondName').textContent = selectedPdf2?.name || 'No second PDF';
   pdfSelectedFiles.hidden = !selectedPdf && !selectedPdf2;
   pdfSecondRow.hidden = !selectedPdf2;
-  compareButton.disabled = !(selectedPdf && selectedPdf2);
-  qaStatus.textContent = selectedPdf2 ? 'Two PDFs selected' : selectedPdf ? 'PDF selected' : 'No document selected';
-  if (!selectedPdf && !selectedPdf2) qaAnswer.hidden = true;
+  compareButton.disabled = qaBusy || qaMode === 'text' || !(selectedPdf && selectedPdf2);
+  invalidateQaResult();
 }
 function addPdfFile(file, preferredSlot = 1) {
   if (!file) return;
@@ -337,35 +362,48 @@ function cleanDocumentAnswer(value) {
 }
 
 async function submitPdfRequest({compare = false} = {}) {
-  const question = document.getElementById('pdfQuestion').value.trim();
-  if (!selectedPdf) return notify('Choose a PDF document first.');
-  if (compare && !selectedPdf2) return notify('Add a second PDF to compare documents.');
-  if (!compare && !question) return notify('Enter a question about the document.');
-  const btn = compare ? compareButton : document.getElementById('askPdf');
-  const originalLabel = compare ? 'Compare PDFs' : 'Ask about PDF';
-  btn.disabled = true;
-  if (!compare) btn.querySelector('span:nth-child(2)').textContent = 'Analyzing document…';
-  qaStatus.textContent = compare ? 'Comparing documents…' : 'Reading PDF';
+  if (qaBusy) return;
+  const question = qaQuestion.value.trim();
+  const textMode = qaMode === 'text';
+  const text = textMode ? qaSourceText.value.trim() : '';
+  const firstPdf = selectedPdf;
+  const secondPdf = selectedPdf2;
+  const answerTarget = targetSelect.value;
+  const sourceVersion = qaInputVersion;
+  if (compare && (textMode || !firstPdf || !secondPdf)) return notify('Choose two PDFs to compare.');
+  if (!compare && !question) { qaQuestion.focus(); return notify('Enter a question first.'); }
+  if (textMode && !text) { qaSourceText.focus(); return notify('Paste the email or order text first.'); }
+  if (!textMode && !firstPdf && !secondPdf) return notify('Choose a PDF document first.');
+
+  qaBusy = true;
+  askButton.disabled = compareButton.disabled = useQaPdf.disabled = useQaText.disabled = true;
+  if (!compare) askButton.querySelector('span:nth-child(2)').textContent = 'Analyzing…';
+  qaStatus.textContent = compare ? 'Comparing documents…' : textMode ? 'Reading text…' : 'Reading PDF…';
   qaAnswer.hidden = true;
   try {
-    const pdfDataUrl = await fileToDataUrl(selectedPdf);
+    const payload = { question, targetLanguage: answerTarget };
+    if (textMode) payload.text = text;
+    else payload.pdfDataUrl = await fileToDataUrl(firstPdf || secondPdf);
+    if (compare) payload.pdfDataUrl2 = await fileToDataUrl(secondPdf);
     const endpoint = compare ? '/api/document-compare' : '/api/document-qa';
-    const payload = { pdfDataUrl, question, targetLanguage: targetSelect.value };
-    if (compare) payload.pdfDataUrl2 = await fileToDataUrl(selectedPdf2);
     const response = await fetchWithRetry(endpoint, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
     const data = await response.json().catch(() => ({}));
+    if (qaInputVersion !== sourceVersion) return;
     if (!response.ok) throw new Error(data.error || `Server error (${response.status})`);
     qaAnswer.textContent = cleanDocumentAnswer(data.answer || 'No answer was returned.');
     qaAnswer.hidden = false;
-    qaStatus.textContent = `${compare ? 'Comparison ready' : 'Ready'} · ${(Number(data.geminiMs || 0) / 1000).toFixed(1)}s`;
+    qaStatus.textContent = `${compare ? 'Comparison ready' : 'Ready'} · ${languages[answerTarget].name}`;
   } catch (error) {
+    if (qaInputVersion !== sourceVersion) return;
     qaStatus.textContent = 'Could not complete';
-    notify(error.message || 'PDF analysis failed.');
+    notify(error.message || 'Analysis failed.');
   } finally {
-    btn.disabled = compare ? !(selectedPdf && selectedPdf2) : false;
-    if (!compare) btn.querySelector('span:nth-child(2)').textContent = originalLabel;
+    qaBusy = false;
+    askButton.disabled = useQaPdf.disabled = useQaText.disabled = false;
+    compareButton.disabled = qaMode === 'text' || !(selectedPdf && selectedPdf2);
+    askButton.querySelector('span:nth-child(2)').textContent = 'Ask AI';
+    if (qaInputVersion !== sourceVersion) showQaSelectionStatus();
   }
 }
-document.getElementById('askPdf').addEventListener('click', () => submitPdfRequest());
+askButton.addEventListener('click', () => submitPdfRequest());
 compareButton.addEventListener('click', () => submitPdfRequest({ compare: true }));
-

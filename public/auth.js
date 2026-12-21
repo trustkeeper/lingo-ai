@@ -784,7 +784,6 @@ document.getElementById('openAuth').addEventListener('click', () => {
 
 document.getElementById('closeAuth').addEventListener('click', closeLogin);
 document.getElementById('openLogistics').addEventListener('click', showLogistics);
-document.getElementById('openSpamEX').addEventListener('click', showSpamEX);
 document.getElementById('backFromSpamEX').addEventListener('click', showWorkspace);
 document.getElementById('backToWorkspace').addEventListener('click', showWorkspace);
 
@@ -816,9 +815,6 @@ workspaceSubnav.addEventListener('click', event => {
   if (section === 'assistant') {
     showPrivateView();
     showLogistics();
-  } else if (section === 'spamex') {
-    showPrivateView();
-    showSpamEX();
   } else if (section === 'rates') {
     showPrivateView();
     showWorkspace();
