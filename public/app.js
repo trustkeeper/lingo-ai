@@ -23,6 +23,25 @@ let lastTranslation = '';
 let selectedImage = null;
 let selectedImageUrl = '';
 let busy = false;
+let sourceVersion = 0;
+let autoTimer = null;
+let queuedAuto = false;
+let lastAutoKey = '';
+const autoTranslate = document.getElementById('autoTranslate');
+autoTranslate.checked = localStorage.getItem('lingo-auto-translate-v1') !== 'off';
+function scheduleTranslation() {
+  clearTimeout(autoTimer);
+  queuedAuto = false;
+  if (!autoTranslate.checked || selectedImage || source.value.trim().length < 2) return;
+  autoTimer = setTimeout(() => {
+    if (busy) { queuedAuto = true; return; }
+    requestAI('translate', { automatic: true });
+  }, 1250);
+}
+autoTranslate.addEventListener('change', () => {
+  localStorage.setItem('lingo-auto-translate-v1', autoTranslate.checked ? 'on' : 'off');
+  scheduleTranslation();
+});
 const languages = {
   english: { name: 'English', flag: '/flags/gb.svg', placeholder: 'Your English translation will appear here...' },
   polish: { name: 'Polish', flag: '/flags/pl.svg', placeholder: 'Your Polish translation will appear here...' },
@@ -37,7 +56,17 @@ function selectStyle(style) {
   styleCards.forEach(card => card.classList.toggle('selected', card.dataset.style === selectedStyle));
 }
 selectStyle(selectedStyle);
-styleCards.forEach(card => card.addEventListener('click', () => selectStyle(card.dataset.style)));
+styleCards.forEach(card => card.addEventListener('click', () => {
+  if (busy || selectedStyle === card.dataset.style) return;
+  selectStyle(card.dataset.style);
+  lastTranslation = '';
+  improveBtn.disabled = true;
+  document.getElementById('copyTranslation').disabled = true;
+  document.getElementById('checkNumbers').disabled = true;
+  document.getElementById('qualityReport').hidden = true;
+  updateTargetUI();
+  scheduleTranslation();
+}));
 
 targetSelect.value = ['english', 'polish', 'russian', 'french', 'italian'].includes(localStorage.getItem(TARGET_KEY)) ? localStorage.getItem(TARGET_KEY) : 'polish';
 function updateTargetUI() {
@@ -72,18 +101,26 @@ function chooseTargetLanguage(language) {
   updateTargetUI();
   resultStatus.textContent = 'Ready for translation';
   resultStatus.classList.remove('ready');
+  scheduleTranslation();
 }
 languageTabs.forEach(tab => tab.addEventListener('click', () => chooseTargetLanguage(tab.dataset.language)));
 updateTargetUI();
 
-source.addEventListener('input', () => {
+source.addEventListener('input', event => {
+  sourceVersion++;
+  if (event.isTrusted && !event.isComposing) scheduleTranslation();
+  if (!source.value.trim()) { clearTimeout(autoTimer); queuedAuto = false; lastAutoKey = ''; }
   document.getElementById('charCount').textContent = `${source.value.length.toLocaleString('en-US')} characters`;
-  if (!busy && lastTranslation && source.value !== lastSource) {
+  if (lastTranslation && source.value !== lastSource) {
     lastTranslation = ''; improveBtn.disabled = true;
+    document.getElementById('copyTranslation').disabled = true;
+    document.getElementById('checkNumbers').disabled = true;
+    document.getElementById('qualityReport').hidden = true;
     resultElement.textContent = languages[targetSelect.value].placeholder; resultElement.classList.add('placeholder');
     resultStatus.textContent = 'Text changed · translate again'; resultStatus.classList.remove('ready');
   }
 });
+source.addEventListener('compositionend', scheduleTranslation);
 function notify(message) {
   toast.textContent = message;
   toast.classList.add('show');
@@ -184,7 +221,7 @@ function renderHistory() {
     const info = document.createElement('div'); const title = document.createElement('strong'); title.textContent = `${languages[item.lang]?.name || item.lang} · ${item.style}`;
     const preview = document.createElement('p'); preview.textContent = item.source.slice(0, 110);
     const date = document.createElement('small'); date.textContent = new Date(item.at).toLocaleString(); info.append(title, preview, date);
-    const open = document.createElement('button'); open.className = 'small-action'; open.textContent = 'Open'; open.addEventListener('click', () => { source.value = item.source; source.dispatchEvent(new Event('input')); targetSelect.value = item.lang; updateTargetUI(); lastSource = item.source; lastTranslation = item.translation; showResult({translation:item.translation, detectedLanguage:'History'}); document.getElementById('historyPanel').hidden = true; });
+    const open = document.createElement('button'); open.className = 'small-action'; open.textContent = 'Open'; open.addEventListener('click', () => { if (busy) return; clearTimeout(autoTimer); queuedAuto = false; source.value = item.source; source.dispatchEvent(new Event('input')); targetSelect.value = item.lang; updateTargetUI(); lastSource = item.source; lastTranslation = item.translation; showResult({translation:item.translation, detectedLanguage:'History'}); document.getElementById('historyPanel').hidden = true; });
     const del = document.createElement('button'); del.className = 'small-action'; del.textContent = 'Delete'; del.addEventListener('click', () => { localStorage.setItem(HISTORY_KEY, JSON.stringify(getHistory().filter(x => x.id !== item.id))); renderHistory(); });
     row.append(info, open, del); host.append(row);
   });
@@ -217,11 +254,16 @@ async function fetchWithRetry(url, options, maxRetries = 2) {
   }
 }
 
-async function requestAI(action) {
+async function requestAI(action, {automatic = false} = {}) {
   if (busy) return;
+  clearTimeout(autoTimer);
+  queuedAuto = false;
   const text = action === 'improve' ? lastSource : source.value;
   if (!text.trim() && !selectedImage && action !== 'improve') return notify('Enter text or upload an image first.');
   if (action === 'improve' && !lastTranslation) return notify('Translate your text first.');
+  const autoKey = JSON.stringify([text, targetSelect.value, selectedStyle]);
+  if (automatic && (!autoTranslate.checked || selectedImage || text.trim().length < 2 || (autoKey === lastAutoKey && lastTranslation))) return;
+  const version = sourceVersion;
   if (action === 'translate') lastSource = text;
   setBusy(true, action === 'improve' ? 'Improving…' : (selectedImage ? 'Reading & translating…' : 'Translating…'));
   resultHint.textContent = 'Please wait…';
@@ -231,20 +273,28 @@ async function requestAI(action) {
     const response = await fetchWithRetry('/api/translate', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ action, text, imageDataUrl, targetLanguage: targetSelect.value, currentTranslation: lastTranslation, style: selectedStyle })
-    });
+    }, automatic ? 0 : 2);
     const data = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(data.error || `Server error (${response.status}).`);
+    if (sourceVersion !== version) return;
     if (selectedImage && action === 'translate') {
       source.value = String(data.extractedText || ''); source.dispatchEvent(new Event('input')); lastSource = source.value; clearImage();
     }
     const totalMs = Math.round(performance.now() - requestStartedAt);
     const header = response.headers.get('X-Lingo-Gemini-Ms');
     showResult(data, { totalMs, geminiMs: header === null ? null : Number(header) });
-    if (action === 'translate') saveHistory(lastSource, lastTranslation, targetSelect.value, selectedStyle);
+    if (action === 'translate') {
+      lastAutoKey = autoKey;
+      if (!automatic) saveHistory(lastSource, lastTranslation, targetSelect.value, selectedStyle);
+    }
   } catch (error) {
+    if (sourceVersion !== version) return;
     resultHint.textContent = error.message || 'The request could not be completed.';
     resultStatus.textContent = 'Error'; resultStatus.classList.remove('ready'); notify(error.message || 'Translation failed.');
-  } finally { setBusy(false); }
+  } finally {
+    setBusy(false);
+    if (queuedAuto) scheduleTranslation();
+  }
 }
 translateBtn.addEventListener('click', () => requestAI('translate'));
 improveBtn.addEventListener('click', () => requestAI('improve'));
@@ -271,6 +321,81 @@ const useQaText = document.getElementById('useQaText');
 let qaMode = 'pdf';
 let qaBusy = false;
 let qaInputVersion = 0;
+const qaHistoryKey = 'lingo-question-history-v1';
+const qaHistory = document.getElementById('qaHistory');
+const qaHistoryList = document.getElementById('qaHistoryList');
+const qaNew = document.getElementById('qaNew');
+let currentQaThread = null;
+let qaThreads = [];
+try {
+  const saved = JSON.parse(localStorage.getItem(qaHistoryKey) || '[]');
+  if (Array.isArray(saved)) qaThreads = saved.filter(item => item && Array.isArray(item.turns) && item.turns.length);
+} catch {}
+function persistQaHistory() {
+  try { localStorage.setItem(qaHistoryKey, JSON.stringify(qaThreads)); }
+  catch { notify('History could not be saved in this browser.'); }
+}
+function formatQaHistory() {
+  qaHistoryList.replaceChildren();
+  if (!qaThreads.length) {
+    qaHistoryList.textContent = 'No conversations yet.';
+    return;
+  }
+  for (const thread of qaThreads) {
+    const details = document.createElement('details');
+    details.className = 'qa-history-entry';
+    const title = document.createElement('summary');
+    title.textContent = (thread.mode === 'text' ? 'Text · ' : 'PDF · ') + String(thread.turns[0].question || '').slice(0, 100);
+    details.append(title);
+    const turns = document.createElement('ol');
+    for (const turn of thread.turns) {
+      const row = document.createElement('li');
+      const question = document.createElement('strong');
+      question.textContent = turn.question;
+      const answer = document.createElement('p');
+      answer.textContent = turn.answer;
+      row.append(question, answer);
+      turns.append(row);
+    }
+    const remove = document.createElement('button');
+    remove.type = 'button';
+    remove.className = 'secondary-action';
+    remove.textContent = 'Delete conversation';
+    remove.addEventListener('click', () => {
+      if (qaBusy || !confirm('Delete this conversation from this browser?')) return;
+      qaThreads = qaThreads.filter(item => item.id !== thread.id);
+      if (currentQaThread?.id === thread.id) resetQaThread();
+      persistQaHistory();
+      formatQaHistory();
+    });
+    details.append(turns, remove);
+    qaHistoryList.append(details);
+  }
+}
+function rememberQaTurn(mode, question, answer) {
+  if (!currentQaThread) currentQaThread = { id: crypto.randomUUID(), mode, turns: [] };
+  currentQaThread.turns = [...currentQaThread.turns, { question, answer }].slice(-30);
+  qaThreads = [currentQaThread, ...qaThreads.filter(item => item.id !== currentQaThread.id)].slice(0, 20);
+  persistQaHistory();
+  if (qaHistory.open) formatQaHistory();
+  qaNew.hidden = false;
+  qaQuestion.placeholder = 'Ask a follow-up…';
+}
+function resetQaThread() {
+  currentQaThread = null;
+  qaNew.hidden = true;
+  qaQuestion.placeholder = '';
+  qaAnswer.hidden = true;
+}
+qaHistory.addEventListener('toggle', () => { if (qaHistory.open) formatQaHistory(); });
+qaNew.addEventListener('click', () => {
+  if (qaBusy) return;
+  resetQaThread();
+  qaQuestion.value = '';
+  showQaSelectionStatus();
+  qaQuestion.focus();
+});
+
 function showQaSelectionStatus() {
   qaStatus.textContent = qaMode === 'text'
     ? (qaSourceText.value.trim() ? 'Text ready' : 'Paste your text')
@@ -278,7 +403,7 @@ function showQaSelectionStatus() {
 }
 function invalidateQaResult() {
   qaInputVersion++;
-  qaAnswer.hidden = true;
+  resetQaThread();
   if (!qaBusy) showQaSelectionStatus();
 }
 function selectQaMode(mode) {
@@ -296,7 +421,7 @@ function selectQaMode(mode) {
 useQaPdf.addEventListener('click', () => selectQaMode('pdf'));
 useQaText.addEventListener('click', () => selectQaMode('text'));
 qaSourceText.addEventListener('input', invalidateQaResult);
-qaQuestion.addEventListener('input', invalidateQaResult);
+
 
 function refreshPdfSelection() {
   document.getElementById('pdfName').textContent = selectedPdf?.name || 'No first PDF';
@@ -365,12 +490,14 @@ async function submitPdfRequest({compare = false} = {}) {
   if (qaBusy) return;
   const question = qaQuestion.value.trim();
   const textMode = qaMode === 'text';
+  const comparison = compare || (!textMode && currentQaThread?.mode === 'compare');
   const text = textMode ? qaSourceText.value.trim() : '';
   const firstPdf = selectedPdf;
   const secondPdf = selectedPdf2;
   const answerTarget = targetSelect.value;
-  const sourceVersion = qaInputVersion;
-  if (compare && (textMode || !firstPdf || !secondPdf)) return notify('Choose two PDFs to compare.');
+  const version = qaInputVersion;
+  const context = compare ? [] : currentQaThread?.turns.slice(-6).map(turn => ({question:turn.question,answer:turn.answer.slice(0, 2200)})) || [];
+  if (comparison && (textMode || !firstPdf || !secondPdf)) return notify('Choose two PDFs to compare.');
   if (!compare && !question) { qaQuestion.focus(); return notify('Enter a question first.'); }
   if (textMode && !text) { qaSourceText.focus(); return notify('Paste the email or order text first.'); }
   if (!textMode && !firstPdf && !secondPdf) return notify('Choose a PDF document first.');
@@ -378,32 +505,40 @@ async function submitPdfRequest({compare = false} = {}) {
   qaBusy = true;
   askButton.disabled = compareButton.disabled = useQaPdf.disabled = useQaText.disabled = true;
   if (!compare) askButton.querySelector('span:nth-child(2)').textContent = 'Analyzing…';
-  qaStatus.textContent = compare ? 'Comparing documents…' : textMode ? 'Reading text…' : 'Reading PDF…';
-  qaAnswer.hidden = true;
+  qaNew.disabled = true;
+  qaStatus.textContent = compare ? 'Comparing documents…' : context.length ? 'Reading follow-up…' : textMode ? 'Reading text…' : 'Reading PDF…';
   try {
     const payload = { question, targetLanguage: answerTarget };
+    if (context.length) payload.history = context;
     if (textMode) payload.text = text;
     else payload.pdfDataUrl = await fileToDataUrl(firstPdf || secondPdf);
-    if (compare) payload.pdfDataUrl2 = await fileToDataUrl(secondPdf);
-    const endpoint = compare ? '/api/document-compare' : '/api/document-qa';
+    if (comparison) payload.pdfDataUrl2 = await fileToDataUrl(secondPdf);
+    const endpoint = comparison ? '/api/document-compare' : '/api/document-qa';
     const response = await fetchWithRetry(endpoint, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
     const data = await response.json().catch(() => ({}));
-    if (qaInputVersion !== sourceVersion) return;
+    if (qaInputVersion !== version) return;
     if (!response.ok) throw new Error(data.error || `Server error (${response.status})`);
     qaAnswer.textContent = cleanDocumentAnswer(data.answer || 'No answer was returned.');
     qaAnswer.hidden = false;
+    if (compare) currentQaThread = null;
+    rememberQaTurn(comparison ? 'compare' : textMode ? 'text' : 'pdf', question || 'Compare PDFs', qaAnswer.textContent);
+    if (qaQuestion.value.trim() === question) qaQuestion.value = '';
     qaStatus.textContent = `${compare ? 'Comparison ready' : 'Ready'}${textMode ? '' : ' · ' + languages[answerTarget].name}`;
   } catch (error) {
-    if (qaInputVersion !== sourceVersion) return;
+    if (qaInputVersion !== version) return;
     qaStatus.textContent = 'Could not complete';
     notify(error.message || 'Analysis failed.');
   } finally {
     qaBusy = false;
+    qaNew.disabled = false;
     askButton.disabled = useQaPdf.disabled = useQaText.disabled = false;
     compareButton.disabled = qaMode === 'text' || !(selectedPdf && selectedPdf2);
     askButton.querySelector('span:nth-child(2)').textContent = 'Ask AI';
-    if (qaInputVersion !== sourceVersion) showQaSelectionStatus();
+    if (qaInputVersion !== version) showQaSelectionStatus();
   }
 }
 askButton.addEventListener('click', () => submitPdfRequest());
+qaQuestion.addEventListener('keydown', event => {
+  if ((event.ctrlKey || event.metaKey) && event.key === 'Enter') { event.preventDefault(); submitPdfRequest(); }
+});
 compareButton.addEventListener('click', () => submitPdfRequest({ compare: true }));

@@ -11,7 +11,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="icon" type="image/png" sizes="32x32" href="/lingo-favicon.png" />
-  <link rel="stylesheet" href="/styles.css?v=lingo-assistant-2" />
+  <link rel="stylesheet" href="/styles.css?v=lingo-dialog-3" />
 </head>
 <body>
   <div class="app-shell">
@@ -78,7 +78,7 @@
           </div>
           <div class="panel-foot"><span id="charCount">0 characters</span><div class="input-actions"><button class="text-action" id="copySource" type="button" title="Copy source text">▢ <span>Copy</span></button><button class="text-action clear-action" id="clearSource" type="button">Clear</button></div></div>
         </div>
-        <div class="center-action"><div class="sparkle">✦</div><button id="translateBtn" class="translate-button" type="button"><span class="button-icon">✧</span><span>Translate</span><span class="button-arrow">→</span></button><p>One accurate translation<br>in your selected language</p></div>
+        <div class="center-action"><div class="sparkle">✦</div><button id="translateBtn" class="translate-button" type="button"><span class="button-icon">✧</span><span>Translate</span><span class="button-arrow">→</span></button><label class="auto-translation-toggle"><input type="checkbox" id="autoTranslate" checked> Auto-translate</label></div>
         <div class="panel results-panel">
           <div class="panel-head"><div><span class="panel-kicker">02 / RESULT</span><h3>Translation</h3></div><span class="result-status" id="resultStatus">Waiting for input</span></div>
           <div class="result-card single-result-card">
@@ -114,10 +114,14 @@
           <label class="qa-field-label" for="qaSourceText">Email or order text</label>
           <textarea id="qaSourceText" class="qa-question qa-source-text" maxlength="12000" placeholder="Paste the email, transport order or contract excerpt here…"></textarea>
         </div>
-        <label class="qa-field-label" for="pdfQuestion">What should LINGO do?</label>
-        <textarea id="pdfQuestion" class="qa-question" maxlength="1200" placeholder="Example: Find the payment deadline. Or: Write a short reply in English explaining that the truck broke down."></textarea>
+        <label class="qa-field-label" for="pdfQuestion">Ask about the text or PDF file</label>
+        <textarea id="pdfQuestion" class="qa-question" maxlength="1200"></textarea>
         <div class="qa-actions"><button id="askPdf" class="translate-button" type="button"><span class="button-icon">✧</span><span>Ask AI</span><span class="button-arrow">→</span></button><button id="comparePdfs" class="compare-pdf-button" type="button" disabled>Compare PDFs</button><span id="qaStatus" class="result-status" role="status">No document selected</span></div>
         <div id="qaAnswer" class="qa-answer" role="region" aria-label="AI answer" aria-live="polite" hidden></div>
+        <div class="qa-history-tools">
+          <button type="button" class="secondary-action" id="qaNew" hidden>New conversation</button>
+          <details id="qaHistory"><summary>History</summary><div id="qaHistoryList" class="qa-history-list"></div></details>
+        </div>
       </section>
       <footer class="page-footer"><span>LINGO AI <b>·</b> Clear words. Strong communication.</span><span>History is stored locally on this device · Your selected style is saved automatically</span></footer>
     </main>
@@ -256,6 +260,17 @@
             <button class="note-tab" data-kind="template" type="button" aria-pressed="false">Templates</button>
           </div>
           <div class="assistant-main">
+            <div class="template-categories" id="templateCategories" hidden>
+              <div id="templateCategoryTabs" class="template-category-tabs" role="group" aria-label="Template categories"></div>
+              <button type="button" class="small-action" id="addTemplateCategory">＋ Category</button>
+              <button type="button" class="small-action" id="renameTemplateCategory">Rename</button>
+              <form id="templateCategoryForm" class="category-edit" hidden>
+                <label for="templateCategoryName">Category name</label>
+                <input id="templateCategoryName" maxlength="60" required>
+                <button class="primary-action" type="submit">Save</button>
+                <button type="button" class="secondary-action" id="cancelTemplateCategory">Cancel</button>
+              </form>
+            </div>
             <div class="notes-toolbar">
               <input id="notesSearch" class="notes-search" type="search" placeholder="Search titles and content…" aria-label="Search entries">
               <span class="pin-help">☆ Pin puts an entry at the top. ★ Unpin returns it to the list.</span>
@@ -265,7 +280,7 @@
           <div class="note-fields-row">
             <label>Entry Type<select id="noteKind"><option value="note">Note</option><option value="template">Message Template</option></select></label>
             <label>Category<input id="noteCategory" maxlength="60" list="assistantCategories" placeholder="e.g. Carrier replies, Client replies"></label>
-            <datalist id="assistantCategories"><option value="Carrier replies"></option><option value="Client replies"></option><option value="Other templates"></option></datalist>
+            <datalist id="assistantCategories"><option value="Carrier"></option><option value="Customer"></option><option value="Others"></option></datalist>
           </div>
           <label>Title<input id="noteTitle" maxlength="160" placeholder="Short title" required></label>
           <label>Content<textarea id="noteBody" rows="7" maxlength="20000" placeholder="Write a note or message template…" required></textarea></label>
@@ -298,7 +313,7 @@
   </section>
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
-  <script src="/app.js?v=lingo-assistant-2"></script>
-  <script type="module" src="/auth.js?v=lingo-assistant-2"></script>
+  <script src="/app.js?v=lingo-dialog-3"></script>
+  <script type="module" src="/auth.js?v=lingo-dialog-3"></script>
 </body>
 </html>

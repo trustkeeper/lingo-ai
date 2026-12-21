@@ -160,3 +160,27 @@
 .note-move{max-width:145px;border:1px solid #dce5ed;border-radius:5px;padding:4px;color:#364f69;background:#fff;font:inherit;font-size:11px}
 #workspaceSignIn[hidden]{display:none}
 @media(max-width:650px){.assistant-layout{grid-template-columns:1fr;gap:10px}.assistant-rail{flex-direction:row}.assistant-rail .note-tab{flex:1;text-align:center;min-height:40px}.assistant-main .note-card-actions{justify-content:flex-start}.note-move{max-width:100%}}
+
+.auto-translation-toggle{display:inline-flex;align-items:center;gap:4px;color:#526476;font-size:10px;white-space:nowrap}
+.auto-translation-toggle input{accent-color:#477dbb;margin:0}
+.qa-history-tools{display:flex;align-items:flex-start;gap:8px;flex-wrap:wrap;margin-top:12px}
+#qaHistory{flex:1;min-width:170px;color:#475c73}
+#qaHistory>summary{cursor:pointer;font-size:12px;font-weight:700;padding:7px 5px}
+.qa-history-list{display:grid;gap:7px;font-size:12px}
+.qa-history-entry{border:1px solid #dfe5ec;padding:7px 9px;border-radius:8px;overflow-wrap:anywhere}
+.qa-history-entry>summary{cursor:pointer;font-weight:600}
+.qa-history-entry p{white-space:pre-wrap;margin:8px 0}
+.qa-history-entry ol{padding-left:22px;max-height:300px;overflow:auto}
+.qa-history-entry button{margin-top:5px}
+#templateCategories[hidden],#templateCategoryForm[hidden],#qaNew[hidden]{display:none}
+.template-categories{display:flex;gap:5px;flex-wrap:wrap;align-items:center;margin-bottom:10px}
+.template-category-tabs{display:flex;gap:5px;flex-wrap:wrap}
+.template-category-tabs .note-tab{max-width:180px;overflow-wrap:anywhere}
+.template-category-tabs .note-tab.active{background:#e8f0fa;color:#2d5b8e;border-color:#94b4d7}
+.template-category-tabs .is-drop-target{outline:2px solid #4d80b4}
+.category-edit{flex-basis:100%;display:flex;align-items:center;flex-wrap:wrap;gap:6px;padding:8px 0;font-size:12px}
+.category-edit input{max-width:100%;min-width:0;padding:7px;border:1px solid #d5dee9;border-radius:6px}
+.assistant-rail{padding:5px;border:0;background:transparent;margin-left:-5px}
+@media(min-width:651px){.assistant-layout{grid-template-columns:112px minmax(0,1fr);gap:10px;margin-left:-5px}}
+@media(max-width:650px){.assistant-rail{justify-content:flex-start}.assistant-rail .note-tab{flex:0 0 auto;min-width:90px}}
+#logisticsScreen{margin-inline:0 auto}

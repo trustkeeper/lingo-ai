@@ -206,7 +206,7 @@ function formatDate(value) {
 // ======================================================
 
 const guestStorageKey = 'lingo-assistant-guest-v1';
-const categoryDefaults = ['Carrier replies', 'Client replies', 'Other templates'];
+const categoryDefaults = ['Carrier', 'Customer', 'Others'];
 let draggingTemplate = null;
 let movingEntry = false;
 let loadSequence = 0;
@@ -228,14 +228,73 @@ function noteCategory(item) {
   const name = String(item.category || '').trim();
   if (item.kind !== 'template') return name || 'Uncategorised';
   const low = name.toLowerCase();
-  if (['carrier','carriers','carrier reply','carrier replies'].includes(low)) return categoryDefaults[0];
-  if (['client','clients','customer','customers','client reply','client replies'].includes(low)) return categoryDefaults[1];
-  if (!name || ['uncategorised','uncategorized','other','other templates'].includes(low)) return categoryDefaults[2];
+  if (['carrier','career','carriers','carrier reply','carrier replies'].includes(low)) return categoryDefaults[0];
+  if (['client','clients','customer','customers','client reply','client replies','customer reply','customer replies'].includes(low)) return categoryDefaults[1];
+  if (!name || ['uncategorised','uncategorized','other','others','other templates'].includes(low)) return categoryDefaults[2];
   return name;
 }
 function templateCategories() {
-  return [...new Set([...categoryDefaults, ...notes.filter(item => item.kind === 'template').map(noteCategory)])];
+  return [...new Set([...categoryDefaults, ...categoryConfig().map(item => item.key), ...notes.filter(item => item.kind === 'template').map(noteCategory)])];
 }
+const templateCategoryBar = document.getElementById('templateCategories');
+const templateCategoryTabs = document.getElementById('templateCategoryTabs');
+const templateCategoryForm = document.getElementById('templateCategoryForm');
+const templateCategoryName = document.getElementById('templateCategoryName');
+let activeCategory = categoryDefaults[0];
+let categoryBeingRenamed = null;
+
+function categoryConfigKey() { return 'lingo-template-categories-v1:' + assistantScope(); }
+function categoryConfig() {
+  return readLocalArray(categoryConfigKey()).filter(item => item && typeof item.key === 'string' && typeof item.label === 'string');
+}
+function categoryLabel(key) { return categoryConfig().find(item => item.key === key)?.label || key; }
+function updateCategoryBar(categories) {
+  templateCategoryBar.hidden = activeKind !== 'template';
+  if (activeKind !== 'template') return;
+  if (!categories.includes(activeCategory)) activeCategory = categories[0];
+  templateCategoryTabs.innerHTML = categories.map(key =>
+    `<button class="note-tab${key === activeCategory ? ' active' : ''}" type="button" aria-pressed="${key === activeCategory}" data-category="${escapeText(key)}">${escapeText(categoryLabel(key))}</button>`
+  ).join('');
+  document.getElementById('assistantCategories').innerHTML = categories
+    .map(key => `<option value="${escapeText(categoryLabel(key))}"></option>`).join('');
+}
+templateCategoryTabs.addEventListener('click', event => {
+  const button = event.target.closest('button[data-category]');
+  if (!button || activeCategory === button.dataset.category) return;
+  activeCategory = button.dataset.category;
+  templateCategoryForm.hidden = true;
+  renderNotes();
+  [...templateCategoryTabs.children].find(tab => tab.dataset.category === activeCategory)?.focus();
+});
+function showCategoryEditor(key = null) {
+  categoryBeingRenamed = key;
+  templateCategoryName.value = key ? categoryLabel(key) : '';
+  templateCategoryForm.hidden = false;
+  templateCategoryName.focus();
+}
+document.getElementById('addTemplateCategory').addEventListener('click', () => showCategoryEditor());
+document.getElementById('renameTemplateCategory').addEventListener('click', () => showCategoryEditor(activeCategory));
+document.getElementById('cancelTemplateCategory').addEventListener('click', () => { templateCategoryForm.hidden = true; });
+templateCategoryForm.addEventListener('submit', event => {
+  event.preventDefault();
+  const label = templateCategoryName.value.trim();
+  if (!label) return;
+  const keys = templateCategories();
+  const normalized = label.toLocaleLowerCase('en-GB');
+  if (keys.some(key => key !== categoryBeingRenamed &&
+    (categoryLabel(key).toLocaleLowerCase('en-GB') === normalized || key.toLocaleLowerCase('en-GB') === normalized))) {
+    return notify('A category with this name already exists.');
+  }
+  const key = categoryBeingRenamed || noteCategory({kind:'template', category:label});
+  if (!categoryBeingRenamed && keys.includes(key)) return notify('This name is already used by another category.');
+  try {
+    localStorage.setItem(categoryConfigKey(), JSON.stringify([...categoryConfig().filter(item => item.key !== key), { key, label }]));
+    activeCategory = key;
+    templateCategoryForm.hidden = true;
+    renderNotes();
+  } catch { notify('Could not save this category in the browser.'); }
+});
+
 function sortedEntries(entries) {
   const ranks = new Map(readLocalArray(templateOrderKey()).map((id, rank) => [id, rank]));
   return [...entries].sort((a, b) => {
@@ -261,12 +320,12 @@ function noteCard(item, categories = []) {
           </div>
         </div>
         <div class="note-card-actions">
-          <button class="small-action" data-action="pin" type="button" aria-pressed="${Boolean(item.pinned)}" title="Pin to the top of this list">${item.pinned ? '★ Unpin' : '☆ Pin'}</button>
+          <button class="small-action" data-action="pin" type="button" aria-pressed="${Boolean(item.pinned)}" title="${item.pinned ? 'Remove this entry from the top of the list' : 'Keep this entry at the top of this list'}">${item.pinned ? '★ Unpin' : '☆ Pin'}</button>
           <button class="small-action" data-action="copy" type="button">Copy</button>
           <button class="small-action" data-action="edit" type="button">Edit</button>
           ${template ? `<button class="small-action" data-action="up" type="button" aria-label="Move ${title} up">↑</button>
           <button class="small-action" data-action="down" type="button" aria-label="Move ${title} down">↓</button>
-          <select class="note-move" aria-label="Move ${title} to category"><option value="">Move to…</option>${categories.filter(x => x !== category).map(name => `<option value="${escapeText(name)}">${escapeText(name)}</option>`).join('')}</select>` : ''}
+          <select class="note-move" aria-label="Move ${title} to category"><option value="">Move to…</option>${categories.filter(x => x !== category).map(name => `<option value="${escapeText(name)}">${escapeText(categoryLabel(name))}</option>`).join('')}</select>` : ''}
         </div>
       </div>
       <p class="note-body">${escapeText(item.body)}</p>
@@ -276,15 +335,19 @@ function noteCard(item, categories = []) {
 function renderNotes() {
   const query = document.getElementById('notesSearch').value.trim().toLocaleLowerCase('en-GB');
   const matched = sortedEntries(notes.filter(item => (item.kind === 'template' ? 'template' : 'note') === activeKind && (!query ||
-    `${item.title} ${item.body} ${noteCategory(item)}`.toLocaleLowerCase('en-GB').includes(query))));
+    `${item.title} ${item.body} ${categoryLabel(noteCategory(item))}`.toLocaleLowerCase('en-GB').includes(query))));
+  const categories = templateCategories();
+  updateCategoryBar(categories);
   if (activeKind === 'template') {
-    const categories = templateCategories();
-    notesState.hidden = !query || matched.length > 0;
+    const entries = query ? matched : matched.filter(item => noteCategory(item) === activeCategory);
+    notesState.hidden = !query || entries.length > 0;
     notesState.textContent = 'No templates match your search.';
-    notesList.innerHTML = categories.map(name => {
-      const entries = matched.filter(item => noteCategory(item) === name);
-      return `<section class="note-group" data-category="${escapeText(name)}"><h3>${escapeText(name)}</h3>
-        ${entries.map(item => noteCard(item, categories)).join('') || '<p class="group-empty">No templates here yet. Drop one here or use Move to…</p>'}</section>`;
+    const displayed = query ? categories.filter(key => entries.some(item => noteCategory(item) === key)) : [activeCategory];
+    notesList.innerHTML = displayed.map(key => {
+      const cards = entries.filter(item => noteCategory(item) === key);
+      return `<section class="note-group" data-category="${escapeText(key)}">
+        ${query ? `<h3>${escapeText(categoryLabel(key))}</h3>` : ''}
+        ${cards.map(item => noteCard(item, categories)).join('') || '<p class="group-empty">No templates yet. Use “New template” or drag one onto this category.</p>'}</section>`;
     }).join('');
   } else {
     notesState.hidden = matched.length > 0;
@@ -336,6 +399,7 @@ async function changeTemplatePosition(item, destination, beforeId = null, after 
     const replaced = new Set(target.map(x => x.id));
     const untouched = sortedEntries(notes.filter(x => x.kind === 'template' && !replaced.has(x.id)));
     localStorage.setItem(key, JSON.stringify([...untouched, ...target].map(x => x.id)));
+    activeCategory = destination;
     await loadNotes();
   } catch { notify('Could not move the template.'); await loadNotes(); }
   finally { movingEntry = false; }
@@ -354,7 +418,7 @@ function openEditor(item = null) {
   document.getElementById('noteKind').value =
     item?.kind || (activeKind === 'template' ? 'template' : 'note');
 
-  document.getElementById('noteCategory').value = item ? noteCategory(item) : activeKind === 'template' ? categoryDefaults[2] : '';
+  document.getElementById('noteCategory').value = item ? (item.kind === 'template' ? categoryLabel(noteCategory(item)) : noteCategory(item)) : activeKind === 'template' ? categoryLabel(activeCategory) : '';
   document.getElementById('noteTitle').value = item?.title || '';
   document.getElementById('noteBody').value = item?.body || '';
 
@@ -380,6 +444,8 @@ function clearScopedNotes() {
   noteForm.hidden = true;
   notes = [];
   notesList.textContent = '';
+  activeCategory = categoryDefaults[0];
+  templateCategoryForm.hidden = true;
 }
 function closeEditor() {
   clearTimeout(autosaveTimer);
@@ -415,7 +481,9 @@ async function persistEditor({ quiet = false } = {}) {
 
   const scope = assistantScope();
   const payload = getEditorPayload();
-  payload.category = noteCategory(payload);
+  payload.category = payload.kind === 'template'
+    ? (templateCategories().find(key => categoryLabel(key).toLocaleLowerCase('en-GB') === payload.category.toLocaleLowerCase('en-GB')) || noteCategory(payload))
+    : noteCategory(payload);
 
   if (!payload.title || !payload.body.trim()) {
     setSaveStatus('Add title and content to save');
@@ -1064,6 +1132,7 @@ document.querySelectorAll('#logisticsScreen [data-kind]').forEach(button => butt
     if (!noteForm.hidden) return;
   }
   activeKind = button.dataset.kind;
+  templateCategoryForm.hidden = true;
   document.querySelectorAll('#logisticsScreen [data-kind]').forEach(tab => {
     tab.classList.toggle('active', tab === button);
     tab.setAttribute('aria-pressed', String(tab === button));
@@ -1079,7 +1148,7 @@ notesList.addEventListener('change', event => {
   changeTemplatePosition(item, event.target.value);
 });
 function clearDropHighlight() {
-  notesList.querySelectorAll('.is-drop-target').forEach(el => el.classList.remove('is-drop-target'));
+  logisticsScreen.querySelectorAll('.is-drop-target').forEach(el => el.classList.remove('is-drop-target'));
 }
 notesList.addEventListener('dragstart', event => {
   const card = event.target.closest('.note-card[draggable=true]');
@@ -1088,16 +1157,16 @@ notesList.addEventListener('dragstart', event => {
   event.dataTransfer.setData('application/x-lingo-template', draggingTemplate);
   event.dataTransfer.effectAllowed = 'move';
 });
-notesList.addEventListener('dragover', event => {
-  const target = event.target.closest('.note-card[draggable=true]') || event.target.closest('.note-group[data-category]');
+logisticsScreen.addEventListener('dragover', event => {
+  const target = event.target.closest('.note-card[draggable=true]') || event.target.closest('[data-category]');
   if (!draggingTemplate || !target) return;
   event.preventDefault();
   event.dataTransfer.dropEffect = 'move';
   clearDropHighlight();
   target.classList.add('is-drop-target');
 });
-notesList.addEventListener('drop', event => {
-  const group = event.target.closest('.note-group[data-category]');
+logisticsScreen.addEventListener('drop', event => {
+  const group = event.target.closest('[data-category]');
   if (!draggingTemplate || !group) return;
   event.preventDefault();
   const item = notes.find(entry => entry.id === draggingTemplate);
