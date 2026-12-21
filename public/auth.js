@@ -12,6 +12,7 @@ const workspaceSubnav = document.getElementById('workspaceSubnav');
 const translatorNav = document.querySelector('[data-view="translator"]');
 const authState = document.getElementById('authState');
 const logoutButton = document.getElementById('logoutButton');
+const workspaceSignIn = document.getElementById('workspaceSignIn');
 const publicSignInButton = document.getElementById('openAuth');
 const workspaceContent = document.getElementById('privateContent');
 const logisticsScreen = document.getElementById('logisticsScreen');
@@ -26,7 +27,7 @@ const toast = document.getElementById('toast');
 let supabase = null;
 let currentSession = null;
 let notes = [];
-let activeKind = 'all';
+let activeKind = 'note';
 let editingId = null;
 let autosaveTimer = null;
 let autosaveInFlight = false;
@@ -83,6 +84,7 @@ function showPrivateView() {
   workspaceNav.setAttribute('aria-expanded', 'true');
   workspaceSubnav.hidden = false;
   translatorNav.classList.remove('active');
+  renderAuthenticatedState();
   window.scrollTo(0, 0);
 }
 
@@ -101,6 +103,7 @@ function showLogistics() {
   workspaceContent.hidden = true;
   spamExScreen.hidden = true;
   logisticsScreen.hidden = false;
+  renderAuthenticatedState();
   window.scrollTo(0, 0);
   loadNotes();
 }
@@ -134,11 +137,12 @@ try {
     currentSession = session;
 
     supabase.auth.onAuthStateChange((_event, sessionNow) => {
+      const previous = currentSession?.user?.id;
       currentSession = sessionNow;
-      updatePublicSignInButton();
-
-      if (sessionNow && !privateView.hidden && !logisticsScreen.hidden) {
-        loadNotes();
+      renderAuthenticatedState();
+      if (previous !== currentSession?.user?.id) {
+        clearScopedNotes();
+        if (!privateView.hidden && !logisticsScreen.hidden) loadNotes();
       }
 
       if (sessionNow && !privateView.hidden && !spamExScreen.hidden) {
@@ -158,6 +162,13 @@ function updatePublicSignInButton() {
 
 function renderAuthenticatedState() {
   updatePublicSignInButton();
+  workspaceSignIn.hidden = Boolean(currentSession?.user);
+  document.getElementById('workspaceLead').textContent = currentSession?.user
+    ? 'Your account workspace. Saved entries are private to your account.'
+    : 'Open Assistant with no password. Guest entries stay in this browser. Sign in for your saved workspace.';
+  document.getElementById('assistantStorage').textContent = currentSession?.user
+    ? 'Private notes and templates. Drag templates to reorder or change category.'
+    : 'Guest mode. Entries stay in this browser; no password is needed.';
 
   if (currentSession?.user) {
     authState.textContent =
@@ -165,7 +176,7 @@ function renderAuthenticatedState() {
     authState.classList.add('authenticated');
     logoutButton.hidden = false;
   } else {
-    authState.textContent = 'Sign in to access your private workspace.';
+    authState.textContent = 'Guest workspace. Your private saved entries still require sign-in.';
     authState.classList.remove('authenticated');
     logoutButton.hidden = true;
   }
@@ -194,84 +205,147 @@ function formatDate(value) {
 // NOTES AND MESSAGE TEMPLATES
 // ======================================================
 
-function filteredNotes() {
-  const query = document.getElementById('notesSearch')
-    .value.trim().toLocaleLowerCase('en-GB');
+const guestStorageKey = 'lingo-assistant-guest-v1';
+const categoryDefaults = ['Carrier replies', 'Client replies', 'Other templates'];
+let draggingTemplate = null;
+let movingEntry = false;
+let loadSequence = 0;
 
-  return notes.filter(item => {
-    const kindMatch = activeKind === 'all' || item.kind === activeKind;
-    const textMatch = !query ||
-      `${item.title} ${item.body} ${item.category}`
-        .toLocaleLowerCase('en-GB').includes(query);
-
-    return kindMatch && textMatch;
-  }).sort((a, b) =>
-    Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)) ||
-    new Date(b.updated_at) - new Date(a.updated_at)
-  );
+function assistantScope() {
+  return currentSession?.user?.id || 'guest';
 }
-
-function renderNotes() {
-  const items = filteredNotes();
-  notesList.innerHTML = '';
-
-  if (!items.length) {
-    notesState.hidden = false;
-    notesState.textContent = notes.length
-      ? 'No entries match your search.'
-      : 'There are no entries yet. Select “New Entry” to add your first note or template.';
-    return;
-  }
-
-  notesState.hidden = true;
-
-  notesList.innerHTML = items.map(item => `
-    <article class="note-card" data-id="${escapeText(item.id)}">
+function readLocalArray(key) {
+  try {
+    const data = JSON.parse(localStorage.getItem(key) || '[]');
+    return Array.isArray(data) ? data : [];
+  } catch { return []; }
+}
+function writeGuest(entries) {
+  localStorage.setItem(guestStorageKey, JSON.stringify(entries));
+}
+function templateOrderKey() { return 'lingo-template-order-v1:' + assistantScope(); }
+function noteCategory(item) {
+  const name = String(item.category || '').trim();
+  if (item.kind !== 'template') return name || 'Uncategorised';
+  const low = name.toLowerCase();
+  if (['carrier','carriers','carrier reply','carrier replies'].includes(low)) return categoryDefaults[0];
+  if (['client','clients','customer','customers','client reply','client replies'].includes(low)) return categoryDefaults[1];
+  if (!name || ['uncategorised','uncategorized','other','other templates'].includes(low)) return categoryDefaults[2];
+  return name;
+}
+function templateCategories() {
+  return [...new Set([...categoryDefaults, ...notes.filter(item => item.kind === 'template').map(noteCategory)])];
+}
+function sortedEntries(entries) {
+  const ranks = new Map(readLocalArray(templateOrderKey()).map((id, rank) => [id, rank]));
+  return [...entries].sort((a, b) => {
+    const byPin = Number(Boolean(b.pinned)) - Number(Boolean(a.pinned));
+    if (byPin) return byPin;
+    const fallback = new Date(b.updated_at) - new Date(a.updated_at);
+    if (a.kind !== 'template' || b.kind !== 'template') return fallback;
+    return (ranks.get(a.id) ?? Infinity) - (ranks.get(b.id) ?? Infinity) || fallback;
+  });
+}
+function noteCard(item, categories = []) {
+  const template = item.kind === 'template';
+  const category = noteCategory(item);
+  const title = escapeText(item.title);
+  return `
+    <article class="note-card" data-id="${escapeText(item.id)}"${template ? ' draggable="true"' : ''}>
       <div class="note-card-top">
         <div>
-          <h3>${escapeText(item.title)}</h3>
+          <h3>${title}</h3>
           <div class="note-meta">
-            <span class="note-chip">${item.kind === 'template' ? 'Message Template' : 'Note'}</span>
-            <span class="note-chip">${escapeText(item.category || 'Uncategorised')}</span>
+            ${!template && category !== 'Uncategorised' ? `<span class="note-chip">${escapeText(category)}</span>` : ''}
             <span class="note-date">${escapeText(formatDate(item.updated_at))}</span>
           </div>
         </div>
         <div class="note-card-actions">
-          <button class="small-action" data-action="pin" type="button">${item.pinned ? '★ Pinned' : '☆ Pin'}</button>
+          <button class="small-action" data-action="pin" type="button" aria-pressed="${Boolean(item.pinned)}" title="Pin to the top of this list">${item.pinned ? '★ Unpin' : '☆ Pin'}</button>
           <button class="small-action" data-action="copy" type="button">Copy</button>
           <button class="small-action" data-action="edit" type="button">Edit</button>
+          ${template ? `<button class="small-action" data-action="up" type="button" aria-label="Move ${title} up">↑</button>
+          <button class="small-action" data-action="down" type="button" aria-label="Move ${title} down">↓</button>
+          <select class="note-move" aria-label="Move ${title} to category"><option value="">Move to…</option>${categories.filter(x => x !== category).map(name => `<option value="${escapeText(name)}">${escapeText(name)}</option>`).join('')}</select>` : ''}
         </div>
       </div>
       <p class="note-body">${escapeText(item.body)}</p>
     </article>
-  `).join('');
+  `;
 }
-
+function renderNotes() {
+  const query = document.getElementById('notesSearch').value.trim().toLocaleLowerCase('en-GB');
+  const matched = sortedEntries(notes.filter(item => (item.kind === 'template' ? 'template' : 'note') === activeKind && (!query ||
+    `${item.title} ${item.body} ${noteCategory(item)}`.toLocaleLowerCase('en-GB').includes(query))));
+  if (activeKind === 'template') {
+    const categories = templateCategories();
+    notesState.hidden = !query || matched.length > 0;
+    notesState.textContent = 'No templates match your search.';
+    notesList.innerHTML = categories.map(name => {
+      const entries = matched.filter(item => noteCategory(item) === name);
+      return `<section class="note-group" data-category="${escapeText(name)}"><h3>${escapeText(name)}</h3>
+        ${entries.map(item => noteCard(item, categories)).join('') || '<p class="group-empty">No templates here yet. Drop one here or use Move to…</p>'}</section>`;
+    }).join('');
+  } else {
+    notesState.hidden = matched.length > 0;
+    notesState.textContent = query ? 'No notes match your search.' : 'No notes yet. Use “New note” to add one.';
+    notesList.innerHTML = matched.map(item => noteCard(item)).join('');
+  }
+}
 async function loadNotes() {
-  if (!supabase || !currentSession?.user) return;
-
+  const scope = assistantScope();
+  const ticket = ++loadSequence;
+  if (scope === 'guest') {
+    notes = readLocalArray(guestStorageKey);
+    renderNotes();
+    return;
+  }
   notesState.hidden = false;
   notesState.textContent = 'Loading entries…';
   notesList.innerHTML = '';
-
-  const { data, error } = await supabase
-    .from('notes')
-    .select('*')
-    .eq('user_id', currentSession.user.id)
-    .order('updated_at', { ascending: false });
-
+  if (!supabase) return;
+  const { data, error } = await supabase.from('notes').select('*').eq('user_id', scope).order('updated_at', { ascending: false });
+  if (ticket !== loadSequence || assistantScope() !== scope) return;
   if (error) {
-    notesState.textContent = error.message.includes('kind')
-      ? 'The database needs a migration to support entry types.'
-      : `Could not load entries: ${error.message}`;
+    notes = [];
+    notesState.textContent = 'Could not load your saved entries.';
     return;
   }
-
   notes = data || [];
   renderNotes();
 }
+async function updateEntry(id, changes) {
+  const scope = assistantScope();
+  if (scope === 'guest') {
+    writeGuest(readLocalArray(guestStorageKey).map(item => item.id === id ? { ...item, ...changes } : item));
+    return;
+  }
+  if (!supabase) throw new Error('You are not connected to the workspace.');
+  const { error } = await supabase.from('notes').update(changes).eq('id', id).eq('user_id', scope);
+  if (error) throw error;
+}
+async function changeTemplatePosition(item, destination, beforeId = null, after = false) {
+  if (movingEntry || !item || item.kind !== 'template' || !templateCategories().includes(destination) || item.id === beforeId) return;
+  movingEntry = true;
+  const key = templateOrderKey();
+  try {
+    const target = sortedEntries(notes.filter(entry => entry.kind === 'template' && entry.id !== item.id && noteCategory(entry) === destination));
+    const index = beforeId ? target.findIndex(x => x.id === beforeId) : -1;
+    target.splice(index >= 0 ? index + Number(after) : target.length, 0, item);
+    if (destination !== noteCategory(item)) await updateEntry(item.id, { category: destination, updated_at: new Date().toISOString() });
+    const replaced = new Set(target.map(x => x.id));
+    const untouched = sortedEntries(notes.filter(x => x.kind === 'template' && !replaced.has(x.id)));
+    localStorage.setItem(key, JSON.stringify([...untouched, ...target].map(x => x.id)));
+    await loadNotes();
+  } catch { notify('Could not move the template.'); await loadNotes(); }
+  finally { movingEntry = false; }
+}
 
 function openEditor(item = null) {
+  if (!noteForm.hidden && (autosaveDirty || autosaveInFlight)) {
+    notify('Wait for the current entry to save first.');
+    return;
+  }
   editingId = item?.id || null;
 
   document.getElementById('noteEditorTitle').textContent =
@@ -280,7 +354,7 @@ function openEditor(item = null) {
   document.getElementById('noteKind').value =
     item?.kind || (activeKind === 'template' ? 'template' : 'note');
 
-  document.getElementById('noteCategory').value = item?.category || '';
+  document.getElementById('noteCategory').value = item ? noteCategory(item) : activeKind === 'template' ? categoryDefaults[2] : '';
   document.getElementById('noteTitle').value = item?.title || '';
   document.getElementById('noteBody').value = item?.body || '';
 
@@ -297,15 +371,23 @@ function openEditor(item = null) {
   document.getElementById('noteTitle').focus();
 }
 
+function clearScopedNotes() {
+  clearTimeout(autosaveTimer);
+  autosaveDirty = false;
+  editingId = null;
+  editorGeneration++;
+  noteForm.reset();
+  noteForm.hidden = true;
+  notes = [];
+  notesList.textContent = '';
+}
 function closeEditor() {
   clearTimeout(autosaveTimer);
-
-  if (autosaveDirty) {
+  if (autosaveDirty || autosaveInFlight) {
     notify('Please wait for the entry to save before closing.');
-    scheduleAutosave(0);
+    if (autosaveDirty && !autosaveInFlight) scheduleAutosave(0);
     return;
   }
-
   noteForm.reset();
   noteForm.hidden = true;
   editingId = null;
@@ -320,7 +402,6 @@ function setSaveStatus(value) {
 
 function getEditorPayload() {
   return {
-    user_id: currentSession.user.id,
     kind: document.getElementById('noteKind').value,
     category: document.getElementById('noteCategory').value.trim() || 'Uncategorised',
     title: document.getElementById('noteTitle').value.trim(),
@@ -330,9 +411,11 @@ function getEditorPayload() {
 }
 
 async function persistEditor({ quiet = false } = {}) {
-  if (!supabase || !currentSession?.user || noteForm.hidden) return false;
+  if (noteForm.hidden) return false;
 
+  const scope = assistantScope();
   const payload = getEditorPayload();
+  payload.category = noteCategory(payload);
 
   if (!payload.title || !payload.body.trim()) {
     setSaveStatus('Add title and content to save');
@@ -351,27 +434,29 @@ async function persistEditor({ quiet = false } = {}) {
   setSaveStatus('Saving…');
 
   try {
-    let result;
-
-    if (editingId) {
-      result = await supabase.from('notes')
-        .update(payload)
-        .eq('id', editingId)
-        .eq('user_id', currentSession.user.id);
+    if (scope === 'guest') {
+      const entries = readLocalArray(guestStorageKey);
+      if (editingId) {
+        writeGuest(entries.map(item => item.id === editingId ? { ...item, ...payload } : item));
+      } else {
+        const id = crypto.randomUUID();
+        writeGuest([...entries, { ...payload, id, pinned: false }]);
+        editingId = id;
+      }
     } else {
-      result = await supabase.from('notes')
-        .insert(payload)
-        .select('id')
-        .single();
-
-      if (!result.error && result.data?.id && generation === editorGeneration) {
-        editingId = result.data.id;
-        document.getElementById('deleteNoteButton').hidden = false;
-        document.getElementById('noteEditorTitle').textContent = 'Edit Entry';
+      if (!supabase) throw new Error('Workspace not connected');
+      if (editingId) {
+        await updateEntry(editingId, payload);
+      } else {
+        const result = await supabase.from('notes').insert({ ...payload, user_id: scope }).select('id').single();
+        if (result.error) throw result.error;
+        if (result.data?.id && generation === editorGeneration) editingId = result.data.id;
       }
     }
-
-    if (result.error) throw result.error;
+    if (generation === editorGeneration && editingId) {
+      document.getElementById('deleteNoteButton').hidden = false;
+      document.getElementById('noteEditorTitle').textContent = 'Edit Entry';
+    }
 
     if (generation === editorGeneration) {
       setSaveStatus('Saved');
@@ -782,6 +867,7 @@ document.getElementById('openAuth').addEventListener('click', () => {
   }
 });
 
+workspaceSignIn.addEventListener('click', openLogin);
 document.getElementById('closeAuth').addEventListener('click', closeLogin);
 document.getElementById('openLogistics').addEventListener('click', showLogistics);
 document.getElementById('backFromSpamEX').addEventListener('click', showWorkspace);
@@ -795,14 +881,7 @@ document.addEventListener('keydown', event => {
   if (event.key === 'Escape') closeLogin();
 });
 
-workspaceNav.addEventListener('click', () => {
-  if (currentSession?.user) {
-    showPrivateView();
-    renderAuthenticatedState();
-  } else {
-    openLogin();
-  }
-});
+workspaceNav.addEventListener('click', showPrivateView);
 
 translatorNav.addEventListener('click', showPublicView);
 
@@ -861,6 +940,8 @@ loginForm.addEventListener('submit', async event => {
 logoutButton.addEventListener('click', async () => {
   if (supabase) await supabase.auth.signOut();
   currentSession = null;
+  clearScopedNotes();
+  renderAuthenticatedState();
   showPublicView();
 });
 
@@ -976,15 +1057,63 @@ document.getElementById('cancelNoteBottom')
 document.getElementById('notesSearch')
   .addEventListener('input', renderNotes);
 
-document.querySelectorAll('#logisticsScreen [data-kind]')
-  .forEach(button => button.addEventListener('click', () => {
-    activeKind = button.dataset.kind;
+document.querySelectorAll('#logisticsScreen [data-kind]').forEach(button => button.addEventListener('click', () => {
+  if (activeKind === button.dataset.kind) return;
+  if (!noteForm.hidden) {
+    closeEditor();
+    if (!noteForm.hidden) return;
+  }
+  activeKind = button.dataset.kind;
+  document.querySelectorAll('#logisticsScreen [data-kind]').forEach(tab => {
+    tab.classList.toggle('active', tab === button);
+    tab.setAttribute('aria-pressed', String(tab === button));
+  });
+  document.getElementById('newNoteButton').textContent = activeKind === 'template' ? '＋ New template' : '＋ New note';
+  document.getElementById('notesSearch').value = '';
+  renderNotes();
+}));
 
-    document.querySelectorAll('#logisticsScreen [data-kind]')
-      .forEach(tab => tab.classList.toggle('active', tab === button));
-
-    renderNotes();
-  }));
+notesList.addEventListener('change', event => {
+  if (!event.target.matches('.note-move') || !event.target.value) return;
+  const item = notes.find(entry => entry.id === event.target.closest('.note-card')?.dataset.id);
+  changeTemplatePosition(item, event.target.value);
+});
+function clearDropHighlight() {
+  notesList.querySelectorAll('.is-drop-target').forEach(el => el.classList.remove('is-drop-target'));
+}
+notesList.addEventListener('dragstart', event => {
+  const card = event.target.closest('.note-card[draggable=true]');
+  if (!card || movingEntry) return;
+  draggingTemplate = card.dataset.id;
+  event.dataTransfer.setData('application/x-lingo-template', draggingTemplate);
+  event.dataTransfer.effectAllowed = 'move';
+});
+notesList.addEventListener('dragover', event => {
+  const target = event.target.closest('.note-card[draggable=true]') || event.target.closest('.note-group[data-category]');
+  if (!draggingTemplate || !target) return;
+  event.preventDefault();
+  event.dataTransfer.dropEffect = 'move';
+  clearDropHighlight();
+  target.classList.add('is-drop-target');
+});
+notesList.addEventListener('drop', event => {
+  const group = event.target.closest('.note-group[data-category]');
+  if (!draggingTemplate || !group) return;
+  event.preventDefault();
+  const item = notes.find(entry => entry.id === draggingTemplate);
+  const card = event.target.closest('.note-card[draggable=true]');
+  const target = card ? notes.find(entry => entry.id === card.dataset.id) : null;
+  draggingTemplate = null;
+  clearDropHighlight();
+  if (!item || target?.id === item.id) return;
+  if (target && Boolean(target.pinned) !== Boolean(item.pinned) && noteCategory(item) === group.dataset.category) {
+    notify('Pin or unpin to move between pinned and ordinary entries.');
+    return;
+  }
+  const rect = card?.getBoundingClientRect();
+  changeTemplatePosition(item, group.dataset.category, target?.id, Boolean(rect && event.clientY > rect.top + rect.height/2));
+});
+notesList.addEventListener('dragend', () => { draggingTemplate = null; clearDropHighlight(); });
 
 notesList.addEventListener('click', async event => {
   const button = event.target.closest('button[data-action]');
@@ -1001,27 +1130,19 @@ notesList.addEventListener('click', async event => {
 
   if (button.dataset.action === 'pin') {
     button.disabled = true;
+    try {
+      await updateEntry(item.id, { pinned: !item.pinned, updated_at: new Date().toISOString() });
+      await loadNotes();
+      notify(item.pinned ? 'Entry unpinned.' : 'Entry pinned to the top.');
+    } catch { notify('Could not change pin status.'); }
+    finally { button.disabled = false; }
+  }
 
-    const { error } = await supabase
-      .from('notes')
-      .update({
-        pinned: !item.pinned,
-        updated_at: new Date().toISOString()
-      })
-      .eq('id', item.id)
-      .eq('user_id', currentSession.user.id);
-
-    button.disabled = false;
-
-    if (error) {
-      notify(error.message.includes('pinned')
-        ? 'Run the Notes update SQL migration first.'
-        : error.message);
-      return;
-    }
-
-    await loadNotes();
-    notify(item.pinned ? 'Entry unpinned.' : 'Entry pinned.');
+  if (button.dataset.action === 'up' || button.dataset.action === 'down') {
+    const peers = sortedEntries(notes.filter(x => x.kind === 'template' && noteCategory(x) === noteCategory(item) && Boolean(x.pinned) === Boolean(item.pinned)));
+    const down = button.dataset.action === 'down';
+    const target = peers[peers.findIndex(x => x.id === item.id) + (down ? 1 : -1)];
+    if (target) await changeTemplatePosition(item, noteCategory(item), target.id, down);
   }
 
   if (button.dataset.action === 'copy') {
@@ -1061,37 +1182,30 @@ noteForm.addEventListener('submit', async event => {
   saveButton.textContent = 'Save';
 });
 
-document.getElementById('deleteNoteButton')
-  .addEventListener('click', async () => {
-    if (!editingId || !supabase || !currentSession?.user) return;
-
-    if (!confirm('Delete this entry permanently? This cannot be undone.')) return;
-
-    const id = editingId;
-
-    const { error } = await supabase
-      .from('notes')
-      .delete()
-      .eq('id', id)
-      .eq('user_id', currentSession.user.id);
-
-    if (error) {
-      notify(error.message || 'Could not delete the entry.');
-      return;
+document.getElementById('deleteNoteButton').addEventListener('click', async () => {
+  if (!editingId || autosaveInFlight) return;
+  if (!confirm('Delete this entry permanently? This cannot be undone.')) return;
+  const id = editingId;
+  const scope = assistantScope();
+  try {
+    if (scope === 'guest') writeGuest(readLocalArray(guestStorageKey).filter(item => item.id !== id));
+    else {
+      const { error } = await supabase.from('notes').delete().eq('id', id).eq('user_id', scope);
+      if (error) throw error;
     }
-
+    autosaveDirty = false;
     closeEditor();
     await loadNotes();
     notify('Entry deleted.');
-  });
+  } catch { notify('Could not delete the entry.'); }
+});
 
 // ======================================================
 // INITIAL STATE
 // ======================================================
 
 if (!supabase) {
-  authState.textContent =
-    'Authentication is not connected. The public translator remains available.';
+  renderAuthenticatedState();
   showMessage('Check the Supabase settings in Cloudflare.');
 } else if (currentSession?.user) {
   renderAuthenticatedState();

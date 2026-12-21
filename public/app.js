@@ -392,7 +392,7 @@ async function submitPdfRequest({compare = false} = {}) {
     if (!response.ok) throw new Error(data.error || `Server error (${response.status})`);
     qaAnswer.textContent = cleanDocumentAnswer(data.answer || 'No answer was returned.');
     qaAnswer.hidden = false;
-    qaStatus.textContent = `${compare ? 'Comparison ready' : 'Ready'} · ${languages[answerTarget].name}`;
+    qaStatus.textContent = `${compare ? 'Comparison ready' : 'Ready'}${textMode ? '' : ' · ' + languages[answerTarget].name}`;
   } catch (error) {
     if (qaInputVersion !== sourceVersion) return;
     qaStatus.textContent = 'Could not complete';

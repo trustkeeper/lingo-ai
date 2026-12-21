@@ -141,3 +141,22 @@
 .qa-answer{overflow-wrap:anywhere}
 #qaPdfSource[hidden],#qaTextSource[hidden],#comparePdfs[hidden]{display:none}
 @media(max-width:650px){.target-strip{width:100%;max-width:350px}.language-tab{min-height:40px;padding-inline:4px}}
+
+/* Assistant: two levels, with a slim list on phones and desktop. */
+.assistant-layout{display:grid;grid-template-columns:125px minmax(0,1fr);gap:15px;align-items:start}
+.assistant-rail{display:flex;flex-direction:column;gap:6px;padding:8px;background:#fff;border:1px solid #e1e6eb;border-radius:11px}
+.assistant-rail .note-tab{text-align:left;padding:9px 10px}
+.assistant-main{min-width:0}
+.assistant-main .notes-toolbar{flex-wrap:wrap;gap:7px;margin:0 0 10px}
+.pin-help{font-size:11px;color:#667482}
+.note-group{display:grid;gap:6px;min-width:0;padding:9px 10px;border:1px solid #dfe5ec;border-radius:10px;background:#f7f9fb}
+.note-group h3{margin:0;color:#3e5267;font:700 12px Manrope,sans-serif}
+.note-group .group-empty{margin:0;color:#637586;font-size:11px}
+.note-group.is-drop-target,.note-card.is-drop-target{outline:2px solid #4d80b4;outline-offset:-2px}
+.assistant-main .note-card{margin:0;padding:11px 12px}
+.note-card[draggable=true]{cursor:grab}
+.assistant-main .note-card-actions{align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:4px}
+.assistant-main .note-body{margin:7px 0 0;max-height:110px;overflow:auto;overflow-wrap:anywhere}
+.note-move{max-width:145px;border:1px solid #dce5ed;border-radius:5px;padding:4px;color:#364f69;background:#fff;font:inherit;font-size:11px}
+#workspaceSignIn[hidden]{display:none}
+@media(max-width:650px){.assistant-layout{grid-template-columns:1fr;gap:10px}.assistant-rail{flex-direction:row}.assistant-rail .note-tab{flex:1;text-align:center;min-height:40px}.assistant-main .note-card-actions{justify-content:flex-start}.note-move{max-width:100%}}
