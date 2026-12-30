@@ -7,8 +7,8 @@ export function completePostcode(postcode,country){const c=compact(postcode);if(
 export function safeRoute(getRoute){const input=getRoute()||{};const data=Object.fromEntries(KEYS.map(k=>[k,normalize(input[k])]));data.vehicle_type=String(input.vehicle_type||'');for(const side of ['origin','destination'])data[side+'_city']=String(input[side+'_city']||'').trim().slice(0,160);if(!data.vehicle_type||!['origin','destination'].every(side=>/^[A-Z]{2}$/.test(data[side+'_country'])&&completePostcode(data[side+'_postcode'],data[side+'_country'])))return null;return data;}
 const signature=route=>route?JSON.stringify(route):'';
 export function routeFailureMessage(status,data={}){
-  const stage=({loading:'Loading lookup',delivery:'Delivery lookup',directions:'Road directions',routing:'Routing'})[data.stage]||'Routing';
-  const upstream=Number.isInteger(data.upstreamStatus)&&data.upstreamStatus>=400&&data.upstreamStatus<=599?' ('+data.upstreamStatus+')':'';
+  const stage=({loading:'Loading lookup',delivery:'Delivery lookup',directions:'Road directions',matrix:'Road matrix',routing:'Routing'})[data.stage]||'Routing';
+  const upstream=Number.isInteger(data.upstreamStatus)&&data.upstreamStatus>=200&&data.upstreamStatus<=599?' ('+data.upstreamStatus+(Number.isInteger(data.upstreamCode)?'/'+data.upstreamCode:'')+')':'';
   if(data.code==='provider_auth')return 'Routing API key rejected'+upstream+'. Check Cloudflare secret.';
   if(status===401||status===403)return 'Sign in again to calculate km.';
   if(data.code==='loading_postcode')return 'Loading postcode not found. Enter km manually.';
@@ -17,7 +17,10 @@ export function routeFailureMessage(status,data={}){
   if(data.code==='route_limit'||status===429)return 'Route limit or busy. Try again shortly.';
   if(data.code==='provider_timeout')return stage+' timed out. Enter km manually.';
   if(data.code==='provider_http')return stage+' failed'+upstream+'. Enter km manually.';
-  if(data.code==='provider_network'||data.code==='provider_response')return stage+' unavailable. Enter km manually.';
+  if(data.code==='provider_redirect')return stage+' redirected'+upstream+'. Request stopped.';
+  if(data.code==='provider_network')return stage+' network error ('+(data.transport||'no HTTP response')+'). Enter km manually.';
+  if(data.code==='provider_response')return stage+' unreadable response'+upstream+'. Enter km manually.';
+  if(data.code==='route_no_road')return 'No road route found. Enter km manually.';
   if(status===503)return 'Automatic km not configured. Enter km manually.';
   return 'Road route unavailable. Enter km manually.';
 }
@@ -30,7 +33,7 @@ export function attachRateLocations({getRoute,routeFields=[],distanceInput,token
   const alive=()=>!dead&&isCurrent()&&box.isConnected;
   function message(value){status.textContent=value;status.hidden=!value;box.hidden=!value&&credit.hidden;}
   function update(value,kind){distanceInput.value=value;source=kind;activeValue=kind?String(value):null;onDistance(value,kind);}
-  async function lookup(route,stamp,ticket){if(!alive()||ticket!==version||manual)return;const here=new AbortController();controller=here;const timeout=setTimeout(()=>here.abort(),30000);try{
+  async function lookup(route,stamp,ticket){if(!alive()||ticket!==version||manual)return;const here=new AbortController();controller=here;const timeout=setTimeout(()=>here.abort(),40000);try{
     message('Calculating road distance…');const bearer=typeof token==='function'?await token():token;if(!alive()||ticket!==version||manual)return;
     if(!bearer){message('Sign in to calculate km.');return;}
     const response=await fetch('/api/rate-route',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+bearer},body:JSON.stringify(route),signal:here.signal});const data=await response.json().catch(()=>({}));

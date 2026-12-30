@@ -81,7 +81,8 @@ async function fetchGeo(path, params, env) {
   const url = new URL(path, origin);
   for (const [k,v] of Object.entries(params)) url.searchParams.set(k, v);
   url.searchParams.set('apiKey', env.RATE_GEOAPIFY_API_KEY);
-  const response = await fetch(url.toString(), {headers:{Accept:'application/json'}, redirect:'error', signal:AbortSignal.timeout(6000)});
+  const response = await fetch(url.toString(), {headers:{Accept:'application/json'}, redirect:'manual', signal:AbortSignal.timeout(6000)});
+  if (response.status >=300 && response.status<400) throw {routeCode:'provider_redirect',stage:'routing',status:response.status};
   if (response.status === 429 || response.status === 402) throw {routeCode:'route_limit'};
   if (!response.ok) throw {routeCode:'route_unavailable'};
   return response.json();
@@ -170,17 +171,37 @@ async function getRoutes(from, to, mode, kind, env) {
 // https://giscience.github.io/openrouteservice/api-reference/endpoints/geocoder/
 const ORS_COUNTRY3={AT:'AUT',BE:'BEL',BG:'BGR',CH:'CHE',CZ:'CZE',DE:'DEU',DK:'DNK',EE:'EST',ES:'ESP',FI:'FIN',FR:'FRA',GB:'GBR',GR:'GRC',HR:'HRV',HU:'HUN',IE:'IRL',IT:'ITA',LT:'LTU',LU:'LUX',LV:'LVA',NL:'NLD',NO:'NOR',PL:'POL',PT:'PRT',RO:'ROU',SE:'SWE',SI:'SVN',SK:'SVK',TR:'TUR',UA:'UKR'};
 // Photon replaced Pelias in December 2026: https://ask.openrouteservice.org/t/deprecating-geocoding-service-pelias-in-favour-of-photon/8276
-async function orsJson(path,params,env,body,stage){
+// Cloudflare Workers required the redirect:error compatibility behavior only from
+// 2026-12-22. Use manual redirects and reject any 3xx ourselves, never forward keys.
+// https://developers.cloudflare.com/workers/runtime-apis/fetch/
+function transportCategory(error){
+  const msg=String(error?.message||'').toLowerCase();
+  if(/dns|resolve|enotfound/.test(msg))return 'dns';
+  if(/tls|ssl|certificate/.test(msg))return 'tls';
+  if(/timeout|timed out/.test(msg))return 'timeout';
+  if(/redirect/.test(msg))return 'redirect';
+  if(/connection|network|fetch failed|socket/.test(msg))return 'connection';
+  return 'request';
+}
+async function orsJson(path,params,env,body,stage,timeoutMs=10000){
   const url=new URL(path,'https://api.heigit.org');for(const [k,v] of Object.entries(params||{}))url.searchParams.set(k,v);
   const apiKey=String(env.ORS_API_KEY||'').trim();
   if(!apiKey||/^\*+$/.test(apiKey))throw {routeCode:'provider_auth',stage,status:403};
-  let response;
-  try {response=await fetch(url.toString(),{method:body?'POST':'GET',headers:{Authorization:apiKey,Accept:'application/json',...(body?{'Content-Type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{}),redirect:'error',signal:AbortSignal.timeout(8000)});}
-  catch(error){throw {routeCode:['AbortError','TimeoutError'].includes(error?.name)?'provider_timeout':'provider_network',stage};}
-  if(response.status===429||response.status===402)throw {routeCode:'route_limit',stage};
-  if(response.status===401||response.status===403)throw {routeCode:'provider_auth',stage,status:response.status};
-  if(!response.ok)throw {routeCode:'provider_http',stage,status:response.status};
-  try {return await response.json();} catch {throw {routeCode:'provider_response',stage};}
+  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),timeoutMs);
+  try{
+    let response;
+    try{response=await fetch(url.toString(),{method:body?'POST':'GET',headers:{Authorization:apiKey,Accept:'application/json',...(body?{'Content-Type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{}),redirect:'manual',signal:controller.signal});}
+    catch(error){const kind=transportCategory(error);throw {routeCode:controller.signal.aborted||['AbortError','TimeoutError'].includes(error?.name)||kind==='timeout'?'provider_timeout':'provider_network',stage,transport:kind};}
+    if(response.status>=300&&response.status<400)throw {routeCode:'provider_redirect',stage,status:response.status};
+    if(response.status===429||response.status===402)throw {routeCode:'route_limit',stage};
+    if(response.status===401||response.status===403)throw {routeCode:'provider_auth',stage,status:response.status};
+    if(!response.ok){
+      let upstreamCode=null;
+      try{const json=await response.json();const code=json?.error?.code;if(Number.isInteger(code)&&code>=1000&&code<=9999)upstreamCode=code;}catch{}
+      throw {routeCode:'provider_http',stage,status:response.status,upstreamCode};
+    }
+    try{return await response.json();}catch(error){throw {routeCode:controller.signal.aborted?'provider_timeout':'provider_response',stage,status:response.status};}
+  }finally{clearTimeout(timer);}
 }
 function chosenPostalPoint(matches){
   if(!matches.length)return null;
@@ -259,13 +280,34 @@ async function resolvePoint(place,env,stage,useOrs){
   const point=useOrs?await orsPoint(place,env,stage):await postcodePoint(place,env);
   return point?{point,source:useOrs?'HeiGIT postal geocoder':'Geoapify postal geocoder'}:null;
 }
+function routeSummary(summary,kind){
+  if(!Number.isFinite(summary?.distance)||summary.distance<=0)return null;
+  return {kind,km:Math.max(.1,Math.round(summary.distance/100)/10),minutes:Number.isFinite(summary.duration)?Math.round(summary.duration/60):null,toll:false,ferry:false,path:[]};
+}
+function fatalProviderError(error){return ['provider_auth','route_limit','provider_redirect'].includes(error?.routeCode);}
+async function orsRouteForProfile(start,end,profile,env){
+  let directionsError;
+  try{
+    const data=await orsJson('/openrouteservice/v2/directions/'+profile+'/json',{},env,{coordinates:[start,end],instructions:false,geometry:false,units:'m'},'directions',11000);
+    const routes=(Array.isArray(data?.routes)?data.routes:[]).map(r=>routeSummary(r?.summary,'balanced')).filter(Boolean).slice(0,3);
+    if(routes.length)return routes;
+    directionsError={routeCode:'route_no_road',stage:'directions'};
+  }catch(error){if(fatalProviderError(error))throw error;directionsError=error;}
+  // Smaller road distance matrix is a documented alternate endpoint; no geometry needed.
+  try{
+    const data=await orsJson('/openrouteservice/v2/matrix/'+profile,{},env,{locations:[start,end],sources:['0'],destinations:['1'],metrics:['distance','duration'],units:'m'},'matrix',9000);
+    const route=routeSummary({distance:data?.distances?.[0]?.[0],duration:data?.durations?.[0]?.[0]},'balanced');
+    if(route)return [route];
+    throw {routeCode:'route_no_road',stage:'matrix'};
+  }catch(error){
+    if(fatalProviderError(error))throw error;
+    if(error?.routeCode==='route_no_road'&&directionsError?.routeCode!=='route_no_road')throw directionsError;
+    throw error;
+  }
+}
 async function orsRoutes(start,end,mode,env){
   const profile=mode==='heavy_truck'?'driving-hgv':'driving-car';
-  const data=await orsJson('/openrouteservice/v2/directions/'+profile+'/geojson',{},env,{coordinates:[start,end],instructions:false,units:'m'},'directions');
-  return (Array.isArray(data?.features)?data.features:[]).flatMap(feature=>{
-    const summary=feature?.properties?.summary;if(!Number.isFinite(summary?.distance)||summary.distance<=0)return [];
-    return [{kind:'balanced',km:Math.max(.1,Math.round(summary.distance/100)/10),minutes:Number.isFinite(summary.duration)?Math.round(summary.duration/60):null,toll:false,ferry:false,path:sampleGeometry(feature.geometry)}];
-  }).slice(0,3);
+  return {routes:await orsRouteForProfile(start,end,profile,env),mode};
 }
 function distinctRoutes(routes) {
   return routes.filter((route, i) => !routes.slice(0,i).some(other =>
@@ -311,23 +353,28 @@ export async function handleRateRoute(request, env) {
     const [start,end]=await Promise.all([resolvePoint(from,env,'loading',useOrs),resolvePoint(to,env,'delivery',useOrs)]);
     if (!start) return fail(422,'loading_postcode','Loading postcode not found. Check the code or enter km manually.');
     if (!end) return fail(422,'delivery_postcode','Delivery postcode not found. Check the code or enter km manually.');
-    const balanced = useOrs?await orsRoutes(start.point,end.point,mode,env):await getRoutes(start.point,end.point,mode,'balanced',env);
+    const routed=useOrs?await orsRoutes(start.point,end.point,mode,env):{routes:await getRoutes(start.point,end.point,mode,'balanced',env),mode};
+    const balanced=routed.routes;
     if (!balanced.length) return providerFailure();
     let short = [];
     // A provider rejecting the additional route must not hide a valid first result.
     if(!useOrs)try { short = await getRoutes(start.point,end.point,mode,'short',env); } catch {}
-    const data = {provider:useOrs?'openrouteservice':'Geoapify',mode,postalCentroids:start.source==='GeoNames postal centroid'||end.source==='GeoNames postal centroid',routes:distinctRoutes([...balanced,...short])};
+    const data = {provider:useOrs?'openrouteservice':'Geoapify',mode:routed.mode,postalCentroids:start.source==='GeoNames postal centroid'||end.source==='GeoNames postal centroid',routes:distinctRoutes([...balanced,...short])};
     saveCached(routeCache,key,data,routeTtl,64);
     return result(200,data);
   } catch (error) {
-    const stage=['loading','delivery','directions'].includes(error?.stage)?error.stage:'routing';
-    const upstreamStatus=Number.isInteger(error?.status)&&error.status>=400&&error.status<=599?error.status:null;
-    const diagnostic={stage,...(upstreamStatus?{upstreamStatus}:{})};
+    const stage=['loading','delivery','directions','matrix','routing'].includes(error?.stage)?error.stage:'routing';
+    const upstreamStatus=Number.isInteger(error?.status)&&error.status>=200&&error.status<=599?error.status:null;
+    const transport=['dns','tls','timeout','redirect','connection','request'].includes(error?.transport)?error.transport:null;
+    const upstreamCode=Number.isInteger(error?.upstreamCode)&&error.upstreamCode>=1000&&error.upstreamCode<=9999?error.upstreamCode:null;
+    const diagnostic={stage,...(upstreamStatus?{upstreamStatus}:{}),...(transport?{transport}:{}),...(upstreamCode?{upstreamCode}:{})};
     // Only fixed stage/category/status; never log addresses, credentials or provider body.
     if(error?.routeCode==='route_limit')return limited();
     if(error?.routeCode==='provider_auth')return result(502,{code:'provider_auth',error:'Routing API rejected its key.',...diagnostic});
     if(error?.routeCode==='provider_timeout')return result(502,{code:'provider_timeout',error:'Routing provider timed out.',...diagnostic});
     if(error?.routeCode==='provider_http')return result(502,{code:'provider_http',error:'Routing provider returned an error.',...diagnostic});
+    if(error?.routeCode==='provider_redirect')return result(502,{code:'provider_redirect',error:'Routing provider redirected; request safely stopped.',...diagnostic});
+    if(error?.routeCode==='route_no_road')return result(422,{code:'route_no_road',error:'No road route returned.',...diagnostic});
     if(['provider_network','provider_response'].includes(error?.routeCode))return result(502,{code:error.routeCode,error:'Routing provider unavailable.',...diagnostic});
     return providerFailure();
   } finally { busy = false; }
