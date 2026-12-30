@@ -767,6 +767,7 @@ async function handleApi(request, env) {
 
     return json(200, {
       configured: Boolean(supabaseUrl && supabaseAnonKey),
+      routingConfigured: Boolean(env.ORS_API_KEY || env.RATE_GEOAPIFY_API_KEY),
       supabaseUrl,
       supabaseAnonKey
     });

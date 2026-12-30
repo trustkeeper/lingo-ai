@@ -1,7 +1,6 @@
 import { estimateRate } from './rate-engine.js?rev=1';
-import { createRateHistory } from './rate-history.js?rev=2';
-import { attachRoutePicker } from './rate-route.js?rev=1';
-import { attachRateLocations } from './rate-location.js?rev=2';
+import { createRateHistory } from './rate-history.js?rev=3';
+import { attachRateLocations } from './rate-location.js?rev=3';
 
 const eur = new Intl.NumberFormat('en-IE',{style:'currency',currency:'EUR',maximumFractionDigits:0});
 const num = new Intl.NumberFormat('en-IE',{maximumFractionDigits:2});
@@ -13,7 +12,6 @@ const localDate=()=>{
   const d=new Date(); return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');
 };
 
-function chartPicker(options, token) { return attachRoutePicker({...options,token}); }
 const workbook = `
   <div class="rate-tabbar" role="group" aria-label="Rate Analysis sections">
     <button type="button" class="note-tab active" data-rate-view="history" aria-pressed="true">Transport History</button>
@@ -32,7 +30,8 @@ const workbook = `
           <label>To postcode<input name="destination_postcode" placeholder="00-001" maxlength="14" required autocomplete="off"></label>
           <label>Distance (km)<input name="distance" type="number" step="0.1" min="1" max="20000" required inputmode="decimal"></label>
           <label>Quote date<input name="date" type="date" required></label>
-          <label>Vehicle<select name="vehicle" required><option value="13.6m">13.6 m</option><option value="3.5t">3.5 t</option><option value="6m">6 m</option><option value="7m">7 m</option><option value="8m">8 m</option><option value="9m">9 m</option><option value="other">Other</option></select></label>
+          <label>Vehicle<select name="vehicle" required><option value="13.6m">13.6 LDM</option><option value="3.5t">Van 3.5t</option><option value="solo">Solo</option><option value="other">Other (legacy)</option></select></label>
+          <label id="calcSoloLength" hidden>Solo length<select name="soloLength" disabled><option value="">Choose length</option><option value="6m">6 m</option><option value="7m">7 m</option><option value="8m">8 m</option><option value="9m">9 m</option></select></label>
           <label>Body type<select name="body" required><option value="curtain">Curtain / Tautliner</option><option value="reefer">Reefer</option><option value="box">Box</option><option value="other">Other</option></select></label>
           <label>Weight (t)<input name="weight" type="number" step="0.01" min="0.01" max="80" inputmode="decimal"></label>
           <label>Load length (m)<input name="metres" type="number" step="0.1" min="0.1" max="25" inputmode="decimal"></label>
@@ -117,19 +116,10 @@ export function mountRateAnalysis({root,supabase,userId,token,isCurrent}) {
   form.elements.date.value=localDate();
   const result=root.querySelector('#rateEstimateResult');
   const getRoute=()=>Object.fromEntries(['origin_country','origin_postcode','destination_country','destination_postcode'].map(key=>[key,form.elements[key].value.trim().toUpperCase()]));
-  let pickedRoute=null;
-  const routeStamp=()=>JSON.stringify({...getRoute(),vehicle_type:form.elements.vehicle.value});
-  const routeOptions={host:root.querySelector('#rateCalculatorRoutes'),getRoute:()=>({...getRoute(),vehicle_type:form.elements.vehicle.value}),isCurrent:alive,
-    onDistance:(km,source)=>{form.elements.distance.value=km;form.elements.distance.dataset.source=source;pickedRoute=routeStamp();}};
-  const routeControl=chartPicker(routeOptions, token);
-  function resetStaleDistance(event) {
-    if (event.target===form.elements.distance) {pickedRoute=null;delete form.elements.distance.dataset.source;return;}
-    if(pickedRoute && pickedRoute!==routeStamp()){
-      form.elements.distance.value='';delete form.elements.distance.dataset.source;pickedRoute=null;
-    }
-  }
-  form.addEventListener('input',resetStaleDistance);
-  form.addEventListener('change',resetStaleDistance);
+  const selectedVehicle=()=>form.elements.vehicle.value==='solo'?form.elements.soloLength.value:form.elements.vehicle.value;
+  const toggleSolo=()=>{const show=form.elements.vehicle.value==='solo';root.querySelector('#calcSoloLength').hidden=!show;form.elements.soloLength.disabled=!show;form.elements.soloLength.required=show;};
+  form.elements.vehicle.addEventListener('change',toggleSolo);toggleSolo();
+  const routeControl=attachRateLocations({statusHost:root.querySelector('#rateCalculatorRoutes'),getRoute:()=>({...getRoute(),vehicle_type:selectedVehicle()}),routeFields:['origin_country','origin_postcode','destination_country','destination_postcode','vehicle','soloLength'].map(k=>form.elements[k]),distanceInput:form.elements.distance,token,isCurrent:alive,onDistance:(km,source)=>{if(source)form.elements.distance.dataset.source=source;else delete form.elements.distance.dataset.source;}});
   const historyController=createRateHistory({
     root:root.querySelector('#rateHistoryPanel'),supabase,userId,isCurrent:alive,
     locationPicker: options=>attachRateLocations({...options,token,isCurrent:()=>alive()&&(options.isCurrent?.()??true)}),
@@ -183,7 +173,7 @@ export function mountRateAnalysis({root,supabase,userId,token,isCurrent}) {
     }
     const value=name=>form.elements[name].value;
     const qty=name=>value(name)==='' ? null : Number(value(name));
-    const quote={...getRoute(),sale_date:value('date'),distance_km:qty('distance'),vehicle_type:value('vehicle'),body_type:value('body'),
+    const quote={...getRoute(),sale_date:value('date'),distance_km:qty('distance'),vehicle_type:selectedVehicle(),body_type:value('body'),
       return_load:value('returnLoad'),load_details:{weight_t:qty('weight'),loading_m:qty('metres'),adr:form.elements.adr.checked,tail_lift:form.elements.tail_lift.checked,temperature:qty('temperature')}};
     const verified=root.querySelector('#rateMarketConfirm').checked;
     const lines=root.querySelector('#rateActualQuotes').value.split(/\r?\n/).map(x=>x.trim()).filter(Boolean);

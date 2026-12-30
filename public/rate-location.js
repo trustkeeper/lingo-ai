@@ -1,161 +1,36 @@
-/*
- * Ephemeral Google Maps reference data for the current form.
- * Results are shown near the fields but are never written to ordinary form
- * values, localStorage, or a shipment record.
- */
-function node(tag,text,className) {
-  const item=document.createElement(tag);
-  if (text) item.textContent=text;
-  if (className) item.className=className;
-  return item;
-}
-const pluck=field=>typeof field?.value==='string' ? field.value.trim() : '';
-function readSide(queryField,countryField) {
-  return {query:pluck(queryField),country:pluck(countryField).toUpperCase()};
-}
-function plausible(side) {
-  return side.query.length>=2 && side.query.length<=64 &&
-    (!side.country || /^[A-Z]{2}$/.test(side.country)) &&
-    /^[\p{L}\p{M}\d .,'’ʼ-]+$/u.test(side.query);
-}
-const countryName= (()=>{try { return new Intl.DisplayNames(['en'],{type:'region'}); } catch {return null;}})();
-function placeDescription(place) {
-  const iso=place?.country || '';
-  let country=iso;
-  try { country=countryName?.of(iso)||iso; } catch {}
-  return [place?.city || place?.postcode,place?.region===place?.city?'':place?.region,country].filter(Boolean).join(', ') + (iso ? ' ('+iso+')' : '');
-}
-function endpointDescription(title,place) {
-  if (place?.state==='resolved') return title+': '+placeDescription(place);
-  if (place?.state==='ambiguous') return title+': more than one place. Add its country/region: '+(place.candidates||[]).slice(0,5).map(placeDescription).join(' · ');
-  return title+': not found. Enter the full postcode or add the country.';
-}
-function kmLabel(km) { return new Intl.NumberFormat(undefined,{maximumFractionDigits:1}).format(km)+' km'; }
-
-export function attachRateLocations({
-  originInput,destinationInput,originCountry,destinationCountry,distanceInput,
-  token,isCurrent=()=>true,onResolved=()=>{},statusHost
-}) {
-  const fields=[originInput,destinationInput,originCountry,destinationCountry].filter(Boolean);
-  if (!originInput || !destinationInput) return {destroy(){},refresh(){},getResolved(){return null;},getTransientDistance(){return null;},isProviderDistance(){return false;}};
-  const owned=node('div',null,'rate-location-status');
-  const live=node('p','Enter a city or full postcode at both ends.','rate-note');
-  live.setAttribute('role','status');
-  const detail=node('p',null,'rate-note');
-  const attribution=node('p',null,'rate-note');
-  attribution.hidden=true;
-  const brand=node('span','Google Maps');
-  brand.setAttribute('translate','no');
-  brand.setAttribute('aria-label','Google Maps');
-  attribution.append(brand,' · Approximate car route, not a truck route.');
-  owned.append(live,detail,attribution);
-  if (statusHost) statusHost.append(owned);
-  else if (distanceInput?.parentElement) distanceInput.parentElement.after(owned);
-  else destinationInput.after(owned);
-  let generation=0,timer=null,controller=null,resolved=null,disabled=false,dead=false;
-  let previousSig='', completedSig='';
-  const liveOn=()=>!dead && isCurrent() && owned.isConnected;
-  const originalPlaceholder=distanceInput?.getAttribute('placeholder');
-  const restorePlaceholder=()=>{
-    if (!distanceInput) return;
-    if (originalPlaceholder===null || originalPlaceholder===undefined) distanceInput.removeAttribute('placeholder');
-    else distanceInput.setAttribute('placeholder',originalPlaceholder);
-  };
-  const measure=()=>({origin:readSide(originInput,originCountry),destination:readSide(destinationInput,destinationCountry)});
-  const clearReference=()=>{
-    if (resolved) { resolved=null; onResolved(null); }
-    detail.textContent='';
-    attribution.hidden=true;
-    restorePlaceholder();
-  };
-  async function lookup(payload,sig,ticket) {
-    if (!liveOn() || ticket!==generation) return;
-    const here=new AbortController();
-    controller=here;
-    const timeout=setTimeout(()=>here.abort(),18000);
-    try {
-      live.textContent='Checking locations and road distance…';
-      const bearer=typeof token==='function' ? await token() : token;
-      if (!liveOn() || ticket!==generation) return;
-      if (!bearer) {
-        live.textContent='Sign in to look up locations. You can enter kilometres manually.';
-        return;
-      }
-      const result=await fetch('/api/rate-google',{method:'POST',
-        headers:{'Content-Type':'application/json',Authorization:'Bearer '+bearer},
-        body:JSON.stringify(payload),signal:here.signal});
-      const data=await result.json().catch(()=>({}));
-      if (!liveOn() || ticket!==generation || JSON.stringify(measure())!==sig) return;
-      if (!result.ok) {
-        if (result.status===503 && data.code==='google_not_configured') disabled=true;
-        live.textContent=typeof data.error==='string' ? data.error : 'Lookup unavailable. Enter kilometres manually.';
-        return;
-      }
-      if (!['ok','needs_country','not_found','no_route'].includes(data.status)) throw new Error('Bad response');
-      attribution.hidden=false;
-      resolved=data;
-      completedSig=sig;
-      detail.textContent=[endpointDescription('Loading',data.origin),endpointDescription('Delivery',data.destination)].join(' · ');
-      if (Number.isFinite(data.distanceKm) && data.distanceKm>0) {
-        const km=kmLabel(data.distanceKm);
-        live.textContent='Google Maps reference: '+km+'. Enter the actual distance to save it.';
-        if (distanceInput && !pluck(distanceInput)) distanceInput.setAttribute('placeholder',km+' reference only');
-      } else {
-        live.textContent=data.status==='needs_country' ? 'Choose the right country or specify the region.'
-          : data.status==='no_route' ? 'No car route was returned. Enter the distance manually.'
-          : 'Check both places or enter the distance manually.';
-      }
-      onResolved(data);
-    } catch (failure) {
-      if (!liveOn() || ticket!==generation) return;
-      live.textContent=failure?.name==='AbortError'?'Lookup timed out. Enter the distance manually.':'Lookup unavailable. Enter the distance manually.';
-    } finally { clearTimeout(timeout); }
+/* Automatic postcode-to-postcode road estimates. Only complete postal codes, country, and equipment profile leave the form. */
+const LENGTH={AT:4,BE:4,BG:4,CH:4,CZ:5,DE:5,DK:4,EE:5,ES:5,FI:5,FR:5,GR:5,HR:5,HU:4,IT:5,LT:5,LU:4,LV:4,NO:4,PL:5,PT:7,RO:6,SE:5,SI:4,SK:5,UA:5};
+const KEYS=['origin_country','origin_postcode','destination_country','destination_postcode','vehicle_type'];
+const normalize=v=>String(v||'').trim().toUpperCase();
+function compact(s){return normalize(s).replace(/[ -]/g,'');}
+export function completePostcode(postcode,country){const c=compact(postcode);if(LENGTH[country])return /^\d+$/.test(c)&&c.length===LENGTH[country];if(country==='GB')return /^(?:[A-Z]{1,2}\d[A-Z\d]?\d[A-Z]{2}|GIR0AA)$/.test(c);if(country==='NL')return /^\d{4}[A-Z]{2}$/.test(c);if(country==='IE')return /^[A-Z]\d[A-Z\d][A-Z\d]{4}$/.test(c);return /^[A-Z0-9]{4,8}$/.test(c);}
+export function safeRoute(getRoute){const input=getRoute()||{};const data=Object.fromEntries(KEYS.map(k=>[k,normalize(input[k])]));data.vehicle_type=String(input.vehicle_type||'');if(!data.vehicle_type||!['origin','destination'].every(side=>/^[A-Z]{2}$/.test(data[side+'_country'])&&completePostcode(data[side+'_postcode'],data[side+'_country'])))return null;return data;}
+const signature=route=>route?JSON.stringify(route):'';
+function textNode(tag,text,cls){const node=document.createElement(tag);node.textContent=text;if(cls)node.className=cls;return node;}
+export function attachRateLocations({getRoute,routeFields=[],distanceInput,token,isCurrent=()=>true,onDistance=()=>{},statusHost}){
+  if(!distanceInput||!statusHost||typeof getRoute!=='function')return {destroy(){},refresh(){},getSource(){return null;}};
+  const box=textNode('div','','rate-location-status'),status=textNode('p','Enter full postcodes at both ends; distance will be suggested automatically.','rate-note');status.setAttribute('role','status');
+  const credit=textNode('p','','rate-note');credit.hidden=true;const reset=textNode('button','Use automatic estimate','secondary-action');reset.type='button';reset.hidden=true;box.append(status,credit,reset);statusHost.append(box);
+  let version=0,timer=null,controller=null,dead=false,previous='',source=null,manual=distanceInput.value!=='';let activeValue=null;const initialStamp=signature(safeRoute(getRoute));let preserved=manual;
+  const alive=()=>!dead&&isCurrent()&&box.isConnected;
+  function update(value,kind){distanceInput.value=value;source=kind;activeValue=kind?String(value):null;onDistance(value,kind);}
+  async function lookup(route,stamp,ticket){if(!alive()||ticket!==version||manual)return;const here=new AbortController();controller=here;const timeout=setTimeout(()=>here.abort(),30000);try{
+    status.textContent='Calculating road distance…';const bearer=typeof token==='function'?await token():token;if(!alive()||ticket!==version||manual)return;
+    if(!bearer){status.textContent='Sign in to calculate a route or enter kilometres manually.';return;}
+    const response=await fetch('/api/rate-route',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+bearer},body:JSON.stringify(route),signal:here.signal});const data=await response.json().catch(()=>({}));
+    if(!alive()||ticket!==version||manual||signature(safeRoute(getRoute))!==stamp)return;
+    const first=data.routes?.find(r=>Number.isFinite(r?.km)&&r.km>0);
+    if(!response.ok||!first){status.textContent=typeof data.error==='string'?data.error:'No road route found. Enter kilometres manually.';return;}
+    const mode=data.mode==='heavy_truck'?'truck estimate':data.mode==='light_truck'?'light truck estimate':'car-route estimate';const provider=data.provider==='openrouteservice'?'openrouteservice':'Geoapify';
+    const kind=`${provider} · ${mode}`;update(String(first.km),kind);status.textContent=`${first.km.toLocaleString()} km · ${mode}. Adjust manually for the actual route.`;credit.replaceChildren();const a=document.createElement('a');a.textContent=provider;a.href=provider==='openrouteservice'?'https://openrouteservice.org/':'https://www.geoapify.com/';a.rel='noopener noreferrer';a.target='_blank';const osm=document.createElement('a');osm.textContent='OpenStreetMap contributors';osm.href='https://www.openstreetmap.org/copyright';osm.rel='noopener noreferrer';osm.target='_blank';credit.append('© ',a,provider==='openrouteservice'?' by HeiGIT · Data from ':' · © ',osm);credit.hidden=false;
+  }catch(e){if(alive()&&ticket===version&&!manual)status.textContent=e.name==='AbortError'?'Route lookup timed out; enter kilometres manually.':'Route lookup unavailable; enter kilometres manually.';}finally{clearTimeout(timeout);}}
+  function refresh(force=false){const route=safeRoute(getRoute),stamp=signature(route);if(!force&&stamp===previous)return;previous=stamp;clearTimeout(timer);controller?.abort();const ticket=++version;credit.hidden=true;if(preserved&&route&&stamp!==initialStamp){preserved=false;manual=false;update('',null);}reset.hidden=!manual||!route;
+    if(manual){status.textContent='Manual distance kept. Change it yourself or choose the automatic estimate.';return;}
+    if(source&&activeValue===String(distanceInput.value))update('',null);
+    if(!route){status.textContent='Enter full postcodes at both ends; distance will be suggested automatically.';return;}
+    status.textContent='Waiting for the completed route…';timer=setTimeout(()=>lookup(route,stamp,ticket),900);
   }
-  function refresh(force=false) {
-    const payload=measure(),sig=JSON.stringify(payload);
-    if (!force && sig===previousSig && (timer!==null || controller || sig===completedSig)) return;
-    previousSig=sig;
-    clearTimeout(timer);
-    timer=null;
-    controller?.abort();
-    controller=null;
-    const ticket=++generation;
-    clearReference();
-    if (disabled) { live.textContent='Google Maps lookup is not configured. Enter countries and kilometres manually.'; return; }
-    if (!plausible(payload.origin)||!plausible(payload.destination)) {
-      live.textContent='Enter a city or full postcode at both ends.';
-      return;
-    }
-    live.textContent='Checking locations when you finish typing…';
-    timer=setTimeout(()=>{timer=null;void lookup(payload,sig,ticket);},1000);
-  }
-  const listen=event=>{if (!event.isComposing) refresh();};
-  for (const field of fields) {
-    field.addEventListener('input',listen);
-    field.addEventListener('change',listen);
-    field.addEventListener('compositionend',listen);
-  }
-  refresh();
-  return {
-    destroy() {
-      dead=true;
-      generation++;
-      clearTimeout(timer);
-      controller?.abort();
-      for (const field of fields) {
-        field.removeEventListener('input',listen);
-        field.removeEventListener('change',listen);
-        field.removeEventListener('compositionend',listen);
-      }
-      restorePlaceholder();
-      owned.remove();
-    },
-    refresh() { refresh(true); },
-    getResolved() { return liveOn() ? resolved : null; },
-    getTransientDistance() {
-      return liveOn() && Number.isFinite(resolved?.distanceKm) ? resolved.distanceKm : null;
-    },
-    // Provider data never becomes the user's saved distance value.
-    isProviderDistance() { return false; }
-  };
+  function lockManual(){preserved=false;manual=true;source=null;activeValue=null;version++;clearTimeout(timer);controller?.abort();credit.hidden=true;reset.hidden=!safeRoute(getRoute);status.textContent='Manual distance kept. Adjust it if needed.';onDistance(distanceInput.value,null);}
+  function onRoute(e){if(!e.isComposing)refresh();}for(const field of routeFields){field?.addEventListener('input',onRoute);field?.addEventListener('change',onRoute);field?.addEventListener('compositionend',onRoute);}distanceInput.addEventListener('input',lockManual);reset.addEventListener('click',()=>{preserved=false;manual=false;update('',null);refresh(true);});refresh(true);
+  return {destroy(){dead=true;version++;clearTimeout(timer);controller?.abort();for(const field of routeFields){field?.removeEventListener('input',onRoute);field?.removeEventListener('change',onRoute);field?.removeEventListener('compositionend',onRoute);}distanceInput.removeEventListener('input',lockManual);box.remove();},refresh(){refresh(true);},getSource(){return source;}};
 }

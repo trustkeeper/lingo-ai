@@ -14,7 +14,7 @@
   <link rel="stylesheet" href="/styles.css?v=lingo-graphite-1" />
   <link rel="stylesheet" href="/assistant-documents.css?rev=4" />
   <link rel="stylesheet" href="/rate-analysis.css?rev=2" />
-  <link rel="stylesheet" href="/graphite.css?v=2" />
+  <link rel="stylesheet" href="/workspace-mid.css?v=1" />
 </head>
 <body>
   <div class="app-shell">
@@ -45,18 +45,10 @@
         <div class="top-right"><span class="free-pill"><i></i> Public Translator</span><button class="login-button" id="openAuth" type="button">Sign in <span>→</span></button></div>
       </header>
 
-      <section class="translator-controls" aria-label="Translation settings">
-        <div class="target-strip"><span class="target-strip-label" id="target-strip-label">Translate into</span>
-          <div class="language-tabs" role="group" aria-labelledby="target-strip-label">
-            <button type="button" class="language-tab" data-language="english" aria-label="English" aria-pressed="false"><img src="/flags/gb.svg" alt="" width="17" height="12" />EN</button>
-            <button type="button" class="language-tab" data-language="polish" aria-label="Polish" aria-pressed="true"><img src="/flags/pl.svg" alt="" width="17" height="12" />PL</button>
-            <button type="button" class="language-tab" data-language="russian" aria-label="Russian" aria-pressed="false"><img src="/flags/ru.svg" alt="" width="17" height="12" />RU</button>
-            <button type="button" class="language-tab" data-language="french" aria-label="French" aria-pressed="false"><img src="/flags/fr.svg" alt="" width="17" height="12" />FR</button>
-            <button type="button" class="language-tab" data-language="italian" aria-label="Italian" aria-pressed="false"><img src="/flags/it.svg" alt="" width="17" height="12" />IT</button>
-          </div>
-          <input type="hidden" id="targetLanguage" value="polish">
-        </div>
-        <div class="tone-strip"><span class="control-label">Communication style</span>
+      <section class="workspace">
+        <div class="panel input-panel">
+          <div class="panel-head"><div><h3>Text or Idea</h3></div><span class="detect-badge"><i></i> Automatic language detection</span></div>
+        <div class="tone-strip source-tone-controls"><span class="control-label">Communication style</span>
         <div class="style-grid" role="group" aria-label="Communication style">
           <button class="style-card selected" data-style="business" title="Business / Professional" aria-label="Business / Professional" type="button"><span class="style-symbol business-symbol">▤</span><span class="style-text"><strong>Professional</strong></span><span class="radio-dot"></span></button>
           <button class="style-card" data-style="assertive" title="Assertive / Direct" aria-label="Assertive / Direct" type="button"><span class="style-symbol hard-symbol">↗</span><span class="style-text"><strong>Direct</strong></span><span class="radio-dot"></span></button>
@@ -64,11 +56,6 @@
           <button class="style-card" data-style="formal" title="Formal / Legal" aria-label="Formal / Legal" type="button"><span class="style-symbol formal-symbol">§</span><span class="style-text"><strong>Formal</strong></span><span class="radio-dot"></span></button>
         </div>
         </div>
-      </section>
-
-      <section class="workspace">
-        <div class="panel input-panel">
-          <div class="panel-head"><div><h3>Text or Idea</h3></div><span class="detect-badge"><i></i> Automatic language detection</span></div>
           <textarea id="sourceText" maxlength="12000" placeholder="Write or paste your text here…"></textarea>
           <div class="image-input-tools">
             <label class="image-upload-button" for="imageInput">▧ <span>Choose image</span></label>
@@ -86,6 +73,16 @@
             <div class="editor-tools"><button class="text-action" id="saveEdit" type="button" hidden>Save edit</button><button class="text-action" id="cancelEdit" type="button" hidden>Cancel</button></div>
             <div class="quality-report" id="qualityReport" hidden></div>
           </div>
+        <div class="target-strip result-language-controls"><span class="target-strip-label" id="target-strip-label">Translate into</span>
+          <div class="language-tabs" role="group" aria-labelledby="target-strip-label">
+            <button type="button" class="language-tab" data-language="english" aria-label="English" aria-pressed="false"><img src="/flags/gb.svg" alt="" width="17" height="12" />EN</button>
+            <button type="button" class="language-tab" data-language="polish" aria-label="Polish" aria-pressed="true"><img src="/flags/pl.svg" alt="" width="17" height="12" />PL</button>
+            <button type="button" class="language-tab" data-language="russian" aria-label="Russian" aria-pressed="false"><img src="/flags/ru.svg" alt="" width="17" height="12" />RU</button>
+            <button type="button" class="language-tab" data-language="french" aria-label="French" aria-pressed="false"><img src="/flags/fr.svg" alt="" width="17" height="12" />FR</button>
+            <button type="button" class="language-tab" data-language="italian" aria-label="Italian" aria-pressed="false"><img src="/flags/it.svg" alt="" width="17" height="12" />IT</button>
+          </div>
+          <input type="hidden" id="targetLanguage" value="polish">
+        </div>
           <div class="result-bottom"><span id="resultHint">Choose a target language and enter your text</span><div class="result-actions"><button id="historyToggle" class="text-action" type="button">History</button><button id="improveBtn" class="improve-button" type="button" disabled>✦ Improve Translation</button></div></div>
           <section class="history-panel" id="historyPanel" hidden><div class="history-head"><strong>Recent translations</strong><button class="text-action" id="clearHistory" type="button">Clear history</button></div><div id="historyList"></div></section>
         </div>
@@ -305,6 +302,6 @@
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
   <script src="/app.js?v=lingo-graphite-1"></script>
-  <script type="module" src="/auth.js?v=lingo-rates-2"></script>
+  <script type="module" src="/auth.js?v=lingo-rates-3"></script>
 </body>
 </html>

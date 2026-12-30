@@ -1,7 +1,7 @@
 
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import { showDocuments, clearDocuments } from '/assistant-documents.js?rev=4';
-import { mountRateAnalysis } from '/rate-analysis.js?rev=2';
+import { mountRateAnalysis } from '/rate-analysis.js?rev=3';
 
 const overlay = document.getElementById('authOverlay');
 const authMessage = document.getElementById('authMessage');
@@ -79,6 +79,12 @@ function closeLogin() {
   overlay.hidden = true;
 }
 
+let workspaceCloseTimer;
+function discloseWorkspace(open){
+  clearTimeout(workspaceCloseTimer);workspaceNav.setAttribute('aria-expanded',String(open));
+  if(open){workspaceSubnav.hidden=false;workspaceSubnav.classList.remove('closing');workspaceSubnav.inert=false;}
+  else{if(workspaceSubnav.hidden)return;workspaceSubnav.inert=true;workspaceSubnav.classList.add('closing');workspaceCloseTimer=setTimeout(()=>{workspaceSubnav.hidden=true;workspaceSubnav.classList.remove('closing');},window.matchMedia('(prefers-reduced-motion: reduce)').matches?0:180);}
+}
 function showPrivateView() {
   closeRateAnalysis();
   publicShell.hidden = false;
@@ -89,8 +95,7 @@ function showPrivateView() {
   logisticsScreen.hidden = true;
   spamExScreen.hidden = true;
   workspaceNav.classList.add('active');
-  workspaceNav.setAttribute('aria-expanded', 'true');
-  workspaceSubnav.hidden = false;
+  discloseWorkspace(true);
   translatorNav.classList.remove('active');
   renderAuthenticatedState();
   window.scrollTo(0, 0);
@@ -102,8 +107,7 @@ function showPublicView() {
   publicMain.hidden = false;
   publicShell.classList.remove('workspace-mode');
   workspaceNav.classList.remove('active');
-  workspaceNav.setAttribute('aria-expanded', 'false');
-  workspaceSubnav.hidden = true;
+  discloseWorkspace(false);
   translatorNav.classList.add('active');
   window.scrollTo(0, 0);
 }

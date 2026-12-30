@@ -17,7 +17,7 @@ let day = '';
 let callsToday = 0;
 const allowedModes = {
   '3.5t': 'light_truck',
-  '13.6m': 'heavy_truck'
+  '13.6m': 'heavy_truck', '6m':'heavy_truck', '7m':'heavy_truck', '8m':'heavy_truck', '9m':'heavy_truck'
 };
 const knownLengths = {
   AT:4, BE:4, BG:4, CH:4, CZ:5, DE:5, DK:4, EE:5, ES:5, FI:5, FR:5,
@@ -162,6 +162,13 @@ async function getRoutes(from, to, mode, kind, env) {
   return (Array.isArray(data?.features) ? data.features : []).slice(0,3)
     .map(feature => parseRoute(feature, kind)).filter(Boolean);
 }
+// Openrouteservice Standard supports commercial use; results are CC BY-SA 4.0.
+// https://giscience.github.io/openrouteservice/api-reference/endpoints/directions/requests-and-return-types
+// https://giscience.github.io/openrouteservice/api-reference/endpoints/geocoder/
+const ORS_COUNTRY3={AT:'AUT',BE:'BEL',BG:'BGR',CH:'CHE',CZ:'CZE',DE:'DEU',DK:'DNK',EE:'EST',ES:'ESP',FI:'FIN',FR:'FRA',GB:'GBR',GR:'GRC',HR:'HRV',HU:'HUN',IE:'IRL',IT:'ITA',LT:'LTU',LU:'LUX',LV:'LVA',NL:'NLD',NO:'NOR',PL:'POL',PT:'PRT',RO:'ROU',SE:'SWE',SI:'SVN',SK:'SVK',TR:'TUR',UA:'UKR'};
+async function orsJson(path,params,env,body){const url=new URL(path,'https://api.openrouteservice.org');for(const [k,v] of Object.entries(params||{}))url.searchParams.set(k,v);const response=await fetch(url.toString(),{method:body?'POST':'GET',headers:{Authorization:env.ORS_API_KEY,Accept:'application/json','Content-Type':'application/json'},...(body?{body:JSON.stringify(body)}:{}),redirect:'error',signal:AbortSignal.timeout(9000)});if(response.status===429||response.status===402)throw {routeCode:'route_limit'};if(!response.ok)throw {routeCode:'route_unavailable'};return response.json();}
+async function orsPoint(place,env){const cacheKey='ors:'+place.code+':'+place.compact;const cached=getCached(placeCache,cacheKey);if(cached)return cached;const data=await orsJson('/geocode/search',{text:place.normalized,'boundary.country':place.code,layers:'postalcode',size:'5'},env);const matches=(data?.features||[]).filter(f=>{const p=f?.properties;return p&&p.layer==='postalcode'&&[place.code,ORS_COUNTRY3[place.code]].filter(Boolean).includes(String(p.country_a||'').toUpperCase())&&safePost(p.postalcode||p.name).replace(/^(LT|LV)(?=\d)/,'')===place.compact&&validCoordinates(f.geometry?.coordinates);}).map(f=>f.geometry.coordinates.slice(0,2));if(!matches.length)return null;const p=matches[0];if(matches.some(q=>Math.hypot((q[0]-p[0])*Math.cos(p[1]*Math.PI/180),q[1]-p[1])*111>25))return null;saveCached(placeCache,cacheKey,p,postalTtl,200);return p;}
+async function orsRoutes(start,end,mode,env){const profile=mode==='heavy_truck'?'driving-hgv':'driving-car';const data=await orsJson('/v2/directions/'+profile+'/geojson',{},env,{coordinates:[start,end],instructions:false,units:'m'});return (data?.features||[]).flatMap(feature=>{const summary=feature?.properties?.summary;if(!Number.isFinite(summary?.distance)||summary.distance<=0)return [];return [{kind:'balanced',km:Math.max(.1,Math.round(summary.distance/100)/10),minutes:Number.isFinite(summary.duration)?Math.round(summary.duration/60):null,toll:false,ferry:false,path:sampleGeometry(feature.geometry)}];}).slice(0,3);}
 function distinctRoutes(routes) {
   return routes.filter((route, i) => !routes.slice(0,i).some(other =>
     Math.abs(route.km-other.km) < 1 &&
@@ -192,25 +199,28 @@ export async function handleRateRoute(request, env) {
   const to = inputPlace(payload?.destination_country,payload?.destination_postcode);
   if (!from || !to) return fail(400,'bad_input','Enter full postcodes and two-letter country codes for both endpoints.');
   if (from.code===to.code && from.compact===to.compact) return fail(422,'postcode','Both points have the same postcode. Enter the actual local distance manually.');
-  if (!env?.RATE_GEOAPIFY_API_KEY) return fail(503,'route_not_configured','Automatic routes are not configured. Open Google Maps or enter the distance manually.');
-  const mode = Object.hasOwn(allowedModes,payload?.vehicle_type) ? allowedModes[payload.vehicle_type] : 'drive';
-  const key = [from.code,from.compact,to.code,to.compact,mode].join(':');
+  const useOrs=Boolean(env?.ORS_API_KEY);
+  if (!useOrs && !env?.RATE_GEOAPIFY_API_KEY) return fail(503,'route_not_configured','Automatic routes need the free openrouteservice API key (ORS_API_KEY). Enter kilometres manually until configured.');
+  const equipmentMode=Object.hasOwn(allowedModes,payload?.vehicle_type)?allowedModes[payload.vehicle_type]:'drive';
+  const mode=useOrs&&equipmentMode==='light_truck'?'drive':equipmentMode;
+  const key = [useOrs?'ors':'geo',from.code,from.compact,to.code,to.compact,mode].join(':');
   const cached = getCached(routeCache, key);
   if (cached) return result(200,cached);
   if (busy || Date.now()-lastRequest < 1800) return limited();
   busy = true;
   lastRequest = Date.now();
   try {
-    const start = await postcodePoint(from,env);
+    const point=useOrs?orsPoint:postcodePoint;
+    const start = await point(from,env);
     if (!start) return fail(422,'postcode','Origin postcode was not found or matched distant places. Check it or enter the distance manually.');
-    const end = await postcodePoint(to,env);
+    const end = await point(to,env);
     if (!end) return fail(422,'postcode','Destination postcode was not found or matched distant places. Check it or enter the distance manually.');
-    const balanced = await getRoutes(start,end,mode,'balanced',env);
+    const balanced = useOrs?await orsRoutes(start,end,mode,env):await getRoutes(start,end,mode,'balanced',env);
     if (!balanced.length) return providerFailure();
     let short = [];
     // A provider rejecting the additional route must not hide a valid first result.
-    try { short = await getRoutes(start,end,mode,'short',env); } catch {}
-    const data = {provider:'Geoapify',mode,routes:distinctRoutes([...balanced,...short])};
+    if(!useOrs)try { short = await getRoutes(start,end,mode,'short',env); } catch {}
+    const data = {provider:useOrs?'openrouteservice':'Geoapify',mode,routes:distinctRoutes([...balanced,...short])};
     saveCached(routeCache,key,data,routeTtl,64);
     return result(200,data);
   } catch (error) {
