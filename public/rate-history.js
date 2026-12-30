@@ -446,7 +446,7 @@ export function createRateHistory({root, supabase, userId, routePicker, location
     };
     const route = () => {
       const o=getPlace('origin'),t=getPlace('destination');
-      return {origin_country:o.country,origin_postcode:o.postcode,destination_country:t.country,
+      return {origin_country:o.country,origin_postcode:o.postcode,origin_city:o.city,destination_country:t.country,destination_city:t.city,
         destination_postcode:t.postcode,vehicle_type:vehicleValue()};
     };
     const placeFlags={origin:countryFlag(''),destination:countryFlag('')};

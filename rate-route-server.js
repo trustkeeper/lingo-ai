@@ -25,8 +25,9 @@ const knownLengths = {
   SI:4, SK:5, TR:5, UA:5
 };
 const safePost = value => String(value ?? '').trim().toUpperCase().replace(/[ -]/g, '');
+const normalizeCity=value=>String(value??'').normalize('NFD').replace(/\p{M}/gu,'').toLowerCase().trim().replace(/\s+/g,' ');
 
-function inputPlace(country, postcode) {
+function inputPlace(country, postcode, city='') {
   const code = typeof country === 'string' ? country.trim().toUpperCase() : '';
   const text = typeof postcode === 'string' ? postcode.trim().toUpperCase() : '';
   if (!/^[A-Z]{2}$/.test(code) || !/^[A-Z0-9][A-Z0-9 -]{1,10}$/.test(text)) return null;
@@ -43,7 +44,8 @@ function inputPlace(country, postcode) {
     : code === 'NL' || code === 'SE' || code === 'SK' || code === 'CZ' || code === 'GR'
       ? compact.slice(0, code === 'NL' ? 4 : 3) + ' ' + compact.slice(code === 'NL' ? 4 : 3)
       : compact;
-  return { code, compact, normalized };
+  const cityKey=typeof city==='string'&&city.length<=160?normalizeCity(city):'';
+  return { code, compact, normalized, cityKey };
 }
 
 function getCached(cache, key) {
@@ -209,6 +211,54 @@ async function orsPoint(place,env,stage){
   if(point)saveCached(placeCache,key,point,postalTtl,200);
   return point;
 }
+// Offline GeoNames postal centroid index (CC BY 4.0, /postal/README.md).
+// Each asset contains exact postcode/city/coordinates from the public 2026-12-30 export.
+// Only the two resulting coordinates, not city names or other shipment details, go to directions.
+const LOCAL_COUNTRIES=new Set('AT BE BG CH CZ DE DK EE ES FI FR GB HR HU IE IT LT LU LV NL NO PL PT RO SE SI SK'.split(' '));
+const centroidCache=new Map();
+async function localIndex(place,env){
+  if(!LOCAL_COUNTRIES.has(place.code)||!env.ASSETS?.fetch)return null;
+  if(centroidCache.has(place.code))return centroidCache.get(place.code);
+  const promise=(async()=>{
+    const r=await env.ASSETS.fetch(new Request('https://assets.local/postal/coords-'+place.code+'.bin'));
+    if(!r.ok||!r.body)return null;
+    const records=await new Response(r.body.pipeThrough(new DecompressionStream('gzip'))).json();
+    if(!Array.isArray(records))return null;
+    const byCode=new Map();
+    for(const entry of records){
+      if(!Array.isArray(entry)||entry.length!==4)continue;
+      const [code,city,lon,lat]=entry;
+      if(typeof code!=='string'||typeof city!=='string'||!validCoordinates([lon,lat]))continue;
+      const compact=safePost(code).replace(/^(LT|LV)(?=\d)/,'');
+      if(!byCode.has(compact))byCode.set(compact,[]);
+      byCode.get(compact).push({city:normalizeCity(city),point:[lon,lat]});
+    }
+    return byCode;
+  })().catch(()=>null);
+  if(centroidCache.size>=3)centroidCache.delete(centroidCache.keys().next().value);
+  centroidCache.set(place.code,promise);return promise;
+}
+function approximateKm(a,b){return Math.hypot((a[0]-b[0])*Math.cos((a[1]+b[1])*Math.PI/360),a[1]-b[1])*111;}
+function representativePoint(points){
+  if(!points.length)return null;
+  const mean=[points.reduce((s,p)=>s+p[0],0)/points.length,points.reduce((s,p)=>s+p[1],0)/points.length];
+  if(points.some(p=>approximateKm(mean,p)>25))return null;
+  return points.reduce((best,p)=>approximateKm(mean,p)<approximateKm(mean,best)?p:best,points[0]);
+}
+export async function localPostalPoint(place,env){
+  const index=await localIndex(place,env);if(!index)return null;
+  const records=index.get(place.compact)||[];
+  // A selected city must correspond to the exact known postcode+city record.
+  // Never silently route to another city after a failed city match.
+  const selected=place.cityKey?records.filter(r=>r.city===place.cityKey):records;
+  const point=representativePoint(selected.map(r=>r.point));
+  return point?{point,source:'GeoNames postal centroid'}:null;
+}
+async function resolvePoint(place,env,stage,useOrs){
+  const local=await localPostalPoint(place,env);if(local)return local;
+  const point=useOrs?await orsPoint(place,env,stage):await postcodePoint(place,env);
+  return point?{point,source:useOrs?'HeiGIT postal geocoder':'Geoapify postal geocoder'}:null;
+}
 async function orsRoutes(start,end,mode,env){
   const profile=mode==='heavy_truck'?'driving-hgv':'driving-car';
   const data=await orsJson('/openrouteservice/v2/directions/'+profile+'/geojson',{},env,{coordinates:[start,end],instructions:false,units:'m'},'directions');
@@ -243,31 +293,30 @@ export async function handleRateRoute(request, env) {
     }
     payload = JSON.parse(body+decoder.decode());
   } catch { return fail(400,'bad_input','Enter country and postcode for both endpoints.'); }
-  const from = inputPlace(payload?.origin_country,payload?.origin_postcode);
-  const to = inputPlace(payload?.destination_country,payload?.destination_postcode);
+  const from = inputPlace(payload?.origin_country,payload?.origin_postcode,payload?.origin_city);
+  const to = inputPlace(payload?.destination_country,payload?.destination_postcode,payload?.destination_city);
   if (!from || !to) return fail(400,'bad_input','Enter full postcodes and two-letter country codes for both endpoints.');
   if (from.code===to.code && from.compact===to.compact) return fail(422,'postcode','Both points have the same postcode. Enter the actual local distance manually.');
   const useOrs=Boolean(env?.ORS_API_KEY);
   if (!useOrs && !env?.RATE_GEOAPIFY_API_KEY) return fail(503,'route_not_configured','Automatic routes need the free openrouteservice API key (ORS_API_KEY). Enter kilometres manually until configured.');
   const equipmentMode=Object.hasOwn(allowedModes,payload?.vehicle_type)?allowedModes[payload.vehicle_type]:'drive';
   const mode=useOrs&&equipmentMode==='light_truck'?'drive':equipmentMode;
-  const key = [useOrs?'ors':'geo',from.code,from.compact,to.code,to.compact,mode].join(':');
+  const key = [useOrs?'ors':'geo',from.code,from.compact,from.cityKey,to.code,to.compact,to.cityKey,mode].join(':');
   const cached = getCached(routeCache, key);
   if (cached) return result(200,cached);
   if (busy || Date.now()-lastRequest < 1800) return limited();
   busy = true;
   lastRequest = Date.now();
   try {
-    const point=useOrs?orsPoint:postcodePoint;
-    const [start,end] = useOrs?await Promise.all([point(from,env,'loading'),point(to,env,'delivery')]):[await point(from,env),await point(to,env)];
+    const [start,end]=await Promise.all([resolvePoint(from,env,'loading',useOrs),resolvePoint(to,env,'delivery',useOrs)]);
     if (!start) return fail(422,'loading_postcode','Loading postcode not found. Check the code or enter km manually.');
     if (!end) return fail(422,'delivery_postcode','Delivery postcode not found. Check the code or enter km manually.');
-    const balanced = useOrs?await orsRoutes(start,end,mode,env):await getRoutes(start,end,mode,'balanced',env);
+    const balanced = useOrs?await orsRoutes(start.point,end.point,mode,env):await getRoutes(start.point,end.point,mode,'balanced',env);
     if (!balanced.length) return providerFailure();
     let short = [];
     // A provider rejecting the additional route must not hide a valid first result.
-    if(!useOrs)try { short = await getRoutes(start,end,mode,'short',env); } catch {}
-    const data = {provider:useOrs?'openrouteservice':'Geoapify',mode,routes:distinctRoutes([...balanced,...short])};
+    if(!useOrs)try { short = await getRoutes(start.point,end.point,mode,'short',env); } catch {}
+    const data = {provider:useOrs?'openrouteservice':'Geoapify',mode,postalCentroids:start.source==='GeoNames postal centroid'||end.source==='GeoNames postal centroid',routes:distinctRoutes([...balanced,...short])};
     saveCached(routeCache,key,data,routeTtl,64);
     return result(200,data);
   } catch (error) {

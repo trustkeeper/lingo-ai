@@ -1,7 +1,7 @@
 import { estimateRate } from './rate-engine.js?rev=1';
-import { createRateHistory, parseShipmentLocation, soloVehicleType } from './rate-history.js?rev=5';
+import { createRateHistory, parseShipmentLocation, soloVehicleType } from './rate-history.js?rev=7';
 import { attachPostalSuggestions } from './postal-lookup.js';
-import { attachRateLocations } from './rate-location.js?rev=6';
+import { attachRateLocations } from './rate-location.js?rev=7';
 
 const eur = new Intl.NumberFormat('en-IE',{style:'currency',currency:'EUR',maximumFractionDigits:0});
 const num = new Intl.NumberFormat('en-IE',{maximumFractionDigits:2});
@@ -114,7 +114,7 @@ export function mountRateAnalysis({root,supabase,userId,token,isCurrent}) {
   const form=root.querySelector('#rateEstimateForm');
   form.elements.date.value=localDate();
   const result=root.querySelector('#rateEstimateResult');
-  const getRoute=()=>Object.fromEntries(['origin','destination'].flatMap(side=>{const p=parseShipmentLocation(form.elements[side].value);return [[side+'_country',p.country],[side+'_postcode',p.postcode]];}));
+  const getRoute=()=>Object.fromEntries(['origin','destination'].flatMap(side=>{const p=parseShipmentLocation(form.elements[side].value);return [[side+'_country',p.country],[side+'_postcode',p.postcode],[side+'_city',p.city]];}));
   const stopPostal=['origin','destination'].map(side=>attachPostalSuggestions(form.elements[side]));
   const selectedVehicle=()=>form.elements.vehicle.value==='solo'?soloVehicleType(form.elements.soloLength.value):form.elements.vehicle.value;
   const toggleSolo=()=>{const show=form.elements.vehicle.value==='solo';root.querySelector('#calcSoloLength').hidden=!show;form.elements.soloLength.disabled=!show;form.elements.soloLength.required=show;};
