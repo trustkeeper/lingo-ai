@@ -27,21 +27,15 @@ let sourceVersion = 0;
 let autoTimer = null;
 let queuedAuto = false;
 let lastAutoKey = '';
-const autoTranslate = document.getElementById('autoTranslate');
-autoTranslate.checked = localStorage.getItem('lingo-auto-translate-v1') !== 'off';
 function scheduleTranslation() {
   clearTimeout(autoTimer);
   queuedAuto = false;
-  if (!autoTranslate.checked || selectedImage || source.value.trim().length < 2) return;
+  if (selectedImage || source.value.trim().length < 2) return;
   autoTimer = setTimeout(() => {
     if (busy) { queuedAuto = true; return; }
     requestAI('translate', { automatic: true });
   }, 1250);
 }
-autoTranslate.addEventListener('change', () => {
-  localStorage.setItem('lingo-auto-translate-v1', autoTranslate.checked ? 'on' : 'off');
-  scheduleTranslation();
-});
 const languages = {
   english: { name: 'English', flag: '/flags/gb.svg', placeholder: 'Your English translation will appear here...' },
   polish: { name: 'Polish', flag: '/flags/pl.svg', placeholder: 'Your Polish translation will appear here...' },
@@ -62,7 +56,7 @@ styleCards.forEach(card => card.addEventListener('click', () => {
   lastTranslation = '';
   improveBtn.disabled = true;
   document.getElementById('copyTranslation').disabled = true;
-  document.getElementById('checkNumbers').disabled = true;
+
   document.getElementById('qualityReport').hidden = true;
   updateTargetUI();
   scheduleTranslation();
@@ -90,7 +84,7 @@ function chooseTargetLanguage(language) {
   lastTranslation = '';
   improveBtn.disabled = true;
   document.getElementById('copyTranslation').disabled = true;
-  document.getElementById('checkNumbers').disabled = true;
+
   document.getElementById('qualityReport').hidden = true;
   if (resultElement.isContentEditable) {
     resultElement.contentEditable = 'false';
@@ -114,7 +108,7 @@ source.addEventListener('input', event => {
   if (lastTranslation && source.value !== lastSource) {
     lastTranslation = ''; improveBtn.disabled = true;
     document.getElementById('copyTranslation').disabled = true;
-    document.getElementById('checkNumbers').disabled = true;
+
     document.getElementById('qualityReport').hidden = true;
     resultElement.textContent = languages[targetSelect.value].placeholder; resultElement.classList.add('placeholder');
     resultStatus.textContent = 'Text changed · translate again'; resultStatus.classList.remove('ready');
@@ -176,7 +170,6 @@ function fileToDataUrl(file) {
     reader.onerror = () => reject(new Error('Could not read the selected image.')); reader.readAsDataURL(file);
   });
 }
-document.getElementById('copySource').addEventListener('click', () => copyText(source.value, 'Source text'));
 document.getElementById('copyTranslation').addEventListener('click', () => copyText(lastTranslation, languages[targetSelect.value].name));
 document.getElementById('clearSource').addEventListener('click', () => {
   source.value = ''; source.dispatchEvent(new Event('input')); clearImage(); lastSource = ''; lastTranslation = '';
@@ -195,7 +188,7 @@ function showResult(data, timing = null) {
   resultElement.classList.toggle('placeholder', !lastTranslation);
   improveBtn.disabled = !lastTranslation;
   document.getElementById('copyTranslation').disabled = !lastTranslation;
-  document.getElementById('checkNumbers').disabled = !lastTranslation;
+
   const lang = languages[targetSelect.value];
   resultHint.textContent = `Detected source language: ${data.detectedLanguage || 'Unknown'} · Translated into ${lang.name}`;
   if (timing && Number.isFinite(timing.totalMs)) {
@@ -232,19 +225,6 @@ let editingOriginal = '';
 document.getElementById('editResult').addEventListener('click', () => { editingOriginal=lastTranslation; resultElement.contentEditable='true'; resultElement.focus(); document.getElementById('editResult').hidden=true; document.getElementById('saveEdit').hidden=false; document.getElementById('cancelEdit').hidden=false; });
 document.getElementById('saveEdit').addEventListener('click', () => { lastTranslation=resultElement.innerText; resultElement.contentEditable='false'; document.getElementById('editResult').hidden=false; document.getElementById('saveEdit').hidden=true; document.getElementById('cancelEdit').hidden=true; document.getElementById('copyTranslation').disabled=!lastTranslation; notify('Edited translation saved.'); });
 document.getElementById('cancelEdit').addEventListener('click', () => { resultElement.textContent=editingOriginal; lastTranslation=editingOriginal; resultElement.contentEditable='false'; document.getElementById('editResult').hidden=false; document.getElementById('saveEdit').hidden=true; document.getElementById('cancelEdit').hidden=true; });
-function keyTokens(text) { return (String(text||'').match(/(?:\b\d{1,3}(?:[ .,'’]\d{3})+(?:[.,]\d+)?\b|\b\d+(?:[.,]\d+)?\b|\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b|\b[A-Z]{2}\d{2}[A-Z0-9]{10,30}\b)/gi)||[]).map(x=>x.replace(/\s/g,'')); }
-document.getElementById('checkNumbers').addEventListener('click', async () => {
-  if (!lastSource || !lastTranslation) return;
-  const button=document.getElementById('checkNumbers'); const box=document.getElementById('qualityReport');
-  button.disabled=true; button.textContent='Checking…'; box.hidden=false; box.textContent='Comparing amounts, dates, addresses, names and reference numbers…';
-  try {
-    const response=await fetchWithRetry('/api/verify-translation',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({source:lastSource,translation:lastTranslation})});
-    const data=await response.json().catch(()=>({})); if(!response.ok) throw new Error(data.error||`Server error (${response.status})`);
-    box.textContent=(data.status==='ok'?'No obvious discrepancies detected. ':'Review recommended. ')+(data.findings||[]).join(' · ')+` ${data.checked||''} This is an AI-assisted check, not a legal or accounting guarantee.`;
-    box.classList.toggle('warning',data.status!=='ok'||(data.findings||[]).length>0);
-  } catch(error) { box.textContent=error.message||'Could not check the translation.'; box.classList.add('warning'); }
-  finally { button.disabled=false; button.textContent='Check key data'; }
-});
 
 async function fetchWithRetry(url, options, maxRetries = 2) {
   for (let attempt=0;;attempt++) {
@@ -262,7 +242,7 @@ async function requestAI(action, {automatic = false} = {}) {
   if (!text.trim() && !selectedImage && action !== 'improve') return notify('Enter text or upload an image first.');
   if (action === 'improve' && !lastTranslation) return notify('Translate your text first.');
   const autoKey = JSON.stringify([text, targetSelect.value, selectedStyle]);
-  if (automatic && (!autoTranslate.checked || selectedImage || text.trim().length < 2 || (autoKey === lastAutoKey && lastTranslation))) return;
+  if (automatic && (selectedImage || text.trim().length < 2 || (autoKey === lastAutoKey && lastTranslation))) return;
   const version = sourceVersion;
   if (action === 'translate') lastSource = text;
   setBusy(true, action === 'improve' ? 'Improving…' : (selectedImage ? 'Reading & translating…' : 'Translating…'));
@@ -312,13 +292,8 @@ const qaStatus = document.getElementById('qaStatus');
 const qaAnswer = document.getElementById('qaAnswer');
 const compareButton = document.getElementById('comparePdfs');
 const askButton = document.getElementById('askPdf');
-const qaPdfSource = document.getElementById('qaPdfSource');
-const qaTextSource = document.getElementById('qaTextSource');
-const qaSourceText = document.getElementById('qaSourceText');
 const qaQuestion = document.getElementById('pdfQuestion');
-const useQaPdf = document.getElementById('useQaPdf');
-const useQaText = document.getElementById('useQaText');
-let qaMode = 'pdf';
+
 let qaBusy = false;
 let qaInputVersion = 0;
 const qaHistoryKey = 'lingo-question-history-v1';
@@ -384,7 +359,7 @@ function rememberQaTurn(mode, question, answer) {
 function resetQaThread() {
   currentQaThread = null;
   qaNew.hidden = true;
-  qaQuestion.placeholder = '';
+  qaQuestion.placeholder = 'Paste any text and add your question, or ask about the attached PDF.';
   qaAnswer.hidden = true;
 }
 qaHistory.addEventListener('toggle', () => { if (qaHistory.open) formatQaHistory(); });
@@ -397,30 +372,14 @@ qaNew.addEventListener('click', () => {
 });
 
 function showQaSelectionStatus() {
-  qaStatus.textContent = qaMode === 'text'
-    ? (qaSourceText.value.trim() ? 'Text ready' : 'Paste your text')
-    : (selectedPdf && selectedPdf2 ? 'Two PDFs selected' : (selectedPdf || selectedPdf2) ? 'PDF selected' : 'No document selected');
+  qaStatus.textContent = selectedPdf && selectedPdf2 ? 'Two PDFs selected' : (selectedPdf || selectedPdf2) ? 'PDF selected' : 'PDF optional';
 }
 function invalidateQaResult() {
   qaInputVersion++;
   resetQaThread();
   if (!qaBusy) showQaSelectionStatus();
 }
-function selectQaMode(mode) {
-  if (qaBusy || qaMode === mode) return;
-  qaMode = mode;
-  const textMode = mode === 'text';
-  useQaText.setAttribute('aria-pressed', String(textMode));
-  useQaPdf.setAttribute('aria-pressed', String(!textMode));
-  qaTextSource.hidden = !textMode;
-  qaPdfSource.hidden = textMode;
-  compareButton.hidden = textMode;
-  compareButton.disabled = textMode || !(selectedPdf && selectedPdf2);
-  invalidateQaResult();
-}
-useQaPdf.addEventListener('click', () => selectQaMode('pdf'));
-useQaText.addEventListener('click', () => selectQaMode('text'));
-qaSourceText.addEventListener('input', invalidateQaResult);
+
 
 
 function refreshPdfSelection() {
@@ -428,7 +387,7 @@ function refreshPdfSelection() {
   document.getElementById('pdfSecondName').textContent = selectedPdf2?.name || 'No second PDF';
   pdfSelectedFiles.hidden = !selectedPdf && !selectedPdf2;
   pdfSecondRow.hidden = !selectedPdf2;
-  compareButton.disabled = qaBusy || qaMode === 'text' || !(selectedPdf && selectedPdf2);
+  compareButton.disabled = qaBusy || !(selectedPdf && selectedPdf2);
   invalidateQaResult();
 }
 function addPdfFile(file, preferredSlot = 1) {
@@ -489,28 +448,27 @@ function cleanDocumentAnswer(value) {
 async function submitPdfRequest({compare = false} = {}) {
   if (qaBusy) return;
   const question = qaQuestion.value.trim();
-  const textMode = qaMode === 'text';
+  const textMode = !selectedPdf && !selectedPdf2;
   const comparison = compare || (!textMode && currentQaThread?.mode === 'compare');
-  const text = textMode ? qaSourceText.value.trim() : '';
+  const text = textMode ? question : '';
   const firstPdf = selectedPdf;
   const secondPdf = selectedPdf2;
-  const answerTarget = targetSelect.value;
+  const answerTarget = 'russian';
   const version = qaInputVersion;
   const context = compare ? [] : currentQaThread?.turns.slice(-6).map(turn => ({question:turn.question,answer:turn.answer.slice(0, 2200)})) || [];
   if (comparison && (textMode || !firstPdf || !secondPdf)) return notify('Choose two PDFs to compare.');
   if (!compare && !question) { qaQuestion.focus(); return notify('Enter a question first.'); }
-  if (textMode && !text) { qaSourceText.focus(); return notify('Paste the email or order text first.'); }
   if (!textMode && !firstPdf && !secondPdf) return notify('Choose a PDF document first.');
 
   qaBusy = true;
-  askButton.disabled = compareButton.disabled = useQaPdf.disabled = useQaText.disabled = true;
+  askButton.disabled = compareButton.disabled = true;
   if (!compare) askButton.querySelector('span:nth-child(2)').textContent = 'Analyzing…';
   qaNew.disabled = true;
   qaStatus.textContent = compare ? 'Comparing documents…' : context.length ? 'Reading follow-up…' : textMode ? 'Reading text…' : 'Reading PDF…';
   try {
     const payload = { question, targetLanguage: answerTarget };
     if (context.length) payload.history = context;
-    if (textMode) payload.text = text;
+    if (textMode) { payload.text = text; payload.unifiedInput = true; }
     else payload.pdfDataUrl = await fileToDataUrl(firstPdf || secondPdf);
     if (comparison) payload.pdfDataUrl2 = await fileToDataUrl(secondPdf);
     const endpoint = comparison ? '/api/document-compare' : '/api/document-qa';
@@ -523,7 +481,7 @@ async function submitPdfRequest({compare = false} = {}) {
     if (compare) currentQaThread = null;
     rememberQaTurn(comparison ? 'compare' : textMode ? 'text' : 'pdf', question || 'Compare PDFs', qaAnswer.textContent);
     if (qaQuestion.value.trim() === question) qaQuestion.value = '';
-    qaStatus.textContent = `${compare ? 'Comparison ready' : 'Ready'}${textMode ? '' : ' · ' + languages[answerTarget].name}`;
+    qaStatus.textContent = compare ? 'Comparison ready' : 'Ready';
   } catch (error) {
     if (qaInputVersion !== version) return;
     qaStatus.textContent = 'Could not complete';
@@ -531,8 +489,8 @@ async function submitPdfRequest({compare = false} = {}) {
   } finally {
     qaBusy = false;
     qaNew.disabled = false;
-    askButton.disabled = useQaPdf.disabled = useQaText.disabled = false;
-    compareButton.disabled = qaMode === 'text' || !(selectedPdf && selectedPdf2);
+    askButton.disabled = false;
+    compareButton.disabled = !(selectedPdf && selectedPdf2);
     askButton.querySelector('span:nth-child(2)').textContent = 'Ask AI';
     if (qaInputVersion !== version) showQaSelectionStatus();
   }

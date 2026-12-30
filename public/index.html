@@ -11,9 +11,10 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="icon" type="image/png" sizes="32x32" href="/lingo-favicon.png" />
-  <link rel="stylesheet" href="/styles.css?v=lingo-library-4" />
+  <link rel="stylesheet" href="/styles.css?v=lingo-graphite-1" />
   <link rel="stylesheet" href="/assistant-documents.css?rev=4" />
   <link rel="stylesheet" href="/rate-analysis.css?rev=2" />
+  <link rel="stylesheet" href="/graphite.css?v=1" />
 </head>
 <body>
   <div class="app-shell">
@@ -78,15 +79,15 @@
             <span class="image-upload-note">Or drag an image into the text field / paste it · JPG, PNG, WEBP or GIF · Up to 4 MB</span>
             <div class="image-preview" id="imagePreview" hidden><img id="imagePreviewImg" alt="Selected image preview"><span id="imageFileName"></span><button class="remove-image-button" id="removeImage" type="button" aria-label="Remove image">×</button></div>
           </div>
-          <div class="panel-foot"><span id="charCount">0 characters</span><div class="input-actions"><button class="text-action" id="copySource" type="button" title="Copy source text">▢ <span>Copy</span></button><button class="text-action clear-action" id="clearSource" type="button">Clear</button></div></div>
+          <div class="panel-foot"><span id="charCount">0 characters</span><div class="input-actions"><button class="text-action clear-action" id="clearSource" type="button">Clear</button></div></div>
         </div>
-        <div class="center-action"><div class="sparkle">✦</div><button id="translateBtn" class="translate-button" type="button"><span class="button-icon">✧</span><span>Translate</span><span class="button-arrow">→</span></button><label class="auto-translation-toggle"><input type="checkbox" id="autoTranslate" checked> Auto-translate</label></div>
+        <div class="center-action"><div class="sparkle">✦</div><button id="translateBtn" class="translate-button" type="button"><span class="button-icon">✧</span><span>Translate</span><span class="button-arrow">→</span></button></div>
         <div class="panel results-panel">
           <div class="panel-head"><div><span class="panel-kicker">02 / RESULT</span><h3>Translation</h3></div><span class="result-status" id="resultStatus">Waiting for input</span></div>
           <div class="result-card single-result-card">
-            <div class="result-title"><div class="language-title"><img class="flag" id="targetLanguageFlag" src="/flags/pl.svg" alt="Polish flag"/><div><strong id="targetLanguageName">Polish</strong><small>Ready-to-use translation</small></div></div><button class="copy-button" id="copyTranslation" type="button" disabled>▢ Copy</button></div>
+            <div class="result-title"><div class="language-title"><img class="flag" id="targetLanguageFlag" src="/flags/pl.svg" alt="Polish flag"/><div><strong id="targetLanguageName">Polish</strong><small>Ready-to-use translation</small></div></div><button class="text-action" id="editResult" type="button" title="Edit translation" aria-label="Edit translation">✎</button><button class="copy-button" id="copyTranslation" type="button" disabled>▢ Copy</button></div>
             <div class="result-text placeholder" id="translationResult">Your translation will appear here...</div>
-            <div class="editor-tools"><button class="text-action" id="editResult" type="button">Edit result</button><button class="text-action" id="saveEdit" type="button" hidden>Save edit</button><button class="text-action" id="cancelEdit" type="button" hidden>Cancel</button><button class="text-action" id="checkNumbers" type="button" disabled>Check key data</button></div>
+            <div class="editor-tools"><button class="text-action" id="saveEdit" type="button" hidden>Save edit</button><button class="text-action" id="cancelEdit" type="button" hidden>Cancel</button></div>
             <div class="quality-report" id="qualityReport" hidden></div>
           </div>
           <div class="result-bottom"><span id="resultHint">Choose a target language and enter your text</span><div class="result-actions"><button id="historyToggle" class="text-action" type="button">History</button><button id="improveBtn" class="improve-button" type="button" disabled>✦ Improve Translation</button></div></div>
@@ -96,10 +97,7 @@
       <section class="document-qa panel">
         <div class="panel-head"><div><span class="panel-kicker">03 / DOCUMENT REVIEW</span><h3>Ask a question about a PDF or text</h3></div><span class="detect-badge">AI document analysis</span></div>
         <p class="qa-description">Upload a PDF or paste an email or transport order. Ask about terms or request a short reply in any language.</p>
-        <div class="qa-source-controls" role="group" aria-label="Source type">
-          <button type="button" class="language-tab" id="useQaPdf" aria-pressed="true" aria-controls="qaPdfSource">PDF</button>
-          <button type="button" class="language-tab" id="useQaText" aria-pressed="false" aria-controls="qaTextSource">Text</button>
-        </div>
+        
         <div id="qaPdfSource">
         <div class="pdf-dropzone" id="pdfDropzone" tabindex="0" role="button" aria-label="Drop PDF files here or choose files">
           <span class="pdf-drop-icon">⇧</span><strong>Drag and drop PDF files here</strong><span>or choose one or two documents · Maximum 8 MB per PDF</span>
@@ -112,13 +110,10 @@
           <div class="pdf-selected-item" id="pdfSecondRow" hidden><span class="pdf-file-icon">PDF</span><span id="pdfSecondName">No second PDF</span><button type="button" id="removePdf2" aria-label="Remove second PDF">×</button></div>
         </div>
         </div>
-        <div id="qaTextSource" hidden>
-          <label class="qa-field-label" for="qaSourceText">Email or order text</label>
-          <textarea id="qaSourceText" class="qa-question qa-source-text" maxlength="12000" placeholder="Paste the email, transport order or contract excerpt here…"></textarea>
-        </div>
-        <label class="qa-field-label" for="pdfQuestion">Ask about the text or PDF file</label>
-        <textarea id="pdfQuestion" class="qa-question" maxlength="1200"></textarea>
-        <div class="qa-actions"><button id="askPdf" class="translate-button" type="button"><span class="button-icon">✧</span><span>Ask AI</span><span class="button-arrow">→</span></button><button id="comparePdfs" class="compare-pdf-button" type="button" disabled>Compare PDFs</button><span id="qaStatus" class="result-status" role="status">No document selected</span></div>
+        
+        <label class="qa-field-label" for="pdfQuestion">Question</label>
+        <textarea id="pdfQuestion" class="qa-question" maxlength="12000" placeholder="Paste any text and add your question, or ask about the attached PDF. Default answer: Russian."></textarea>
+        <div class="qa-actions"><button id="askPdf" class="translate-button" type="button"><span class="button-icon">✧</span><span>Ask AI</span><span class="button-arrow">→</span></button><button id="comparePdfs" class="compare-pdf-button" type="button" disabled>Compare PDFs</button><span id="qaStatus" class="result-status" role="status">PDF optional</span></div>
         <div id="qaAnswer" class="qa-answer" role="region" aria-label="AI answer" aria-live="polite" hidden></div>
         <div class="qa-history-tools">
           <button type="button" class="secondary-action" id="qaNew" hidden>New conversation</button>
@@ -309,7 +304,7 @@
   </section>
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
-  <script src="/app.js?v=lingo-library-4"></script>
+  <script src="/app.js?v=lingo-graphite-1"></script>
   <script type="module" src="/auth.js?v=lingo-rates-2"></script>
 </body>
 </html>
