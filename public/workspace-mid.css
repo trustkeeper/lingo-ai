@@ -37,3 +37,14 @@ body *,body input,body button,body select,body textarea{font-family:var(--font)!
 .rate-location-status[hidden],.rate-location-status [hidden]{display:none!important;}
 .rate-location-status{padding:0 8px!important;margin:4px 0!important;}
 @media(max-width:900px){.sidebar-bottom{display:flex;align-items:center;gap:8px;margin-top:8px}.sidebar-bottom .sidebar-foot{display:none}.side-account{width:auto}.side-nav{display:flex;flex-wrap:wrap;gap:4px}.side-nav .side-item{width:auto;flex:1 1 130px;}.rate-history-filters label{min-width:110px;flex:1 1 110px;}}
+
+/* Visual hierarchy: editing surface above read-only history, with distinct inset groups. */
+.rate-history.rate-panel{background:#d1d9e0;border-color:#aab9c5;}
+.rate-history .rate-shipment-edit,.note-editor,.ad-editor{background:#e0e5e9!important;border:1px solid #aebcc7!important;box-shadow:0 6px 16px #2c40551b;}
+.rate-history .rate-shipment-edit{margin:12px 0 18px;padding:17px;border-top:3px solid #7d94aa!important;}
+.rate-history .rate-history-filters{background:#c9d3dc;border:1px solid #a9bac8;border-radius:8px;padding:10px;}
+.rate-history .rate-table-wrap{background:#dce2e7;border:1px solid #aebecb;border-radius:7px;}
+.assistant-column .note-group,.ad-folders,.ad-content,.document-qa{background:#d5dde4;border-color:#afbeca;}
+.rate-cargo-cell{min-width:215px;}.rate-cargo-details summary{display:flex;align-items:center;gap:6px;flex-wrap:wrap;list-style:none;cursor:pointer;}.rate-cargo-details summary::-webkit-details-marker{display:none;}.rate-notes-toggle{display:inline-block;font-size:10px;white-space:nowrap;color:#3b617e;background:#c4d2df;padding:2px 6px;border-radius:4px;}.rate-cargo-details[open] .rate-notes-toggle{background:#b4c7d7;}.rate-row-note{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.55;border-top:1px solid #b1c0cc;padding-top:6px;margin:6px 0 0;animation:viewIn .18s ease-out;}
+.rate-location-cell{display:flex;align-items:baseline;gap:5px;}.country-flag{width:17px;height:12px;flex:none;border-radius:2px;box-shadow:0 0 0 1px #334a6323;background-position:center;background-size:cover;background-repeat:no-repeat;display:none;}.rate-location-field{position:relative;}.rate-location-field.has-country>input{padding-left:32px!important;}.rate-location-field>.country-flag{position:absolute;left:8px;top:31px;pointer-events:none;z-index:1;}
+@media(min-width:901px){.main-area:not([hidden]){display:flex;flex-direction:column;min-height:100vh;}.main-area>.workspace{margin-top:clamp(20px,calc(40vh - 252px),118px);margin-bottom:clamp(18px,2.5vh,32px);}.main-area>.document-qa{margin-top:auto;}.main-area>.page-footer{flex-shrink:0;}}

@@ -1,5 +1,5 @@
 import { estimateRate } from './rate-engine.js?rev=1';
-import { createRateHistory, parseShipmentLocation } from './rate-history.js?rev=4';
+import { createRateHistory, parseShipmentLocation, soloVehicleType } from './rate-history.js?rev=5';
 import { attachPostalSuggestions } from './postal-lookup.js';
 import { attachRateLocations } from './rate-location.js?rev=4';
 
@@ -30,7 +30,7 @@ const workbook = `
           <label>Distance (km)<input name="distance" type="number" step="0.1" min="1" max="20000" required inputmode="decimal"></label>
           <label>Quote date<input name="date" type="date" required></label>
           <label>Vehicle<select name="vehicle" required><option value="13.6m">13.6 LDM</option><option value="3.5t">Van 3.5t</option><option value="solo">Solo</option><option value="other">Other (legacy)</option></select></label>
-          <label id="calcSoloLength" hidden>Solo length<select name="soloLength" disabled><option value="">Choose length</option><option value="6m">6 m</option><option value="7m">7 m</option><option value="8m">8 m</option><option value="9m">9 m</option></select></label>
+          <label id="calcSoloLength" hidden>Solo length<input name="soloLength" type="number" step="0.01" min="6" max="9" inputmode="decimal" disabled></label>
           <label>Body type<select name="body" required><option value="curtain">Curtain / Tautliner</option><option value="reefer">Reefer</option><option value="box">Box</option><option value="other">Other</option></select></label>
           <label>Weight (t)<input name="weight" type="number" step="0.01" min="0.01" max="80" inputmode="decimal"></label>
           <label>Load length (m)<input name="metres" type="number" step="0.1" min="0.1" max="25" inputmode="decimal"></label>
@@ -116,9 +116,9 @@ export function mountRateAnalysis({root,supabase,userId,token,isCurrent}) {
   const result=root.querySelector('#rateEstimateResult');
   const getRoute=()=>Object.fromEntries(['origin','destination'].flatMap(side=>{const p=parseShipmentLocation(form.elements[side].value);return [[side+'_country',p.country],[side+'_postcode',p.postcode]];}));
   const stopPostal=['origin','destination'].map(side=>attachPostalSuggestions(form.elements[side]));
-  const selectedVehicle=()=>form.elements.vehicle.value==='solo'?form.elements.soloLength.value:form.elements.vehicle.value;
+  const selectedVehicle=()=>form.elements.vehicle.value==='solo'?soloVehicleType(form.elements.soloLength.value):form.elements.vehicle.value;
   const toggleSolo=()=>{const show=form.elements.vehicle.value==='solo';root.querySelector('#calcSoloLength').hidden=!show;form.elements.soloLength.disabled=!show;form.elements.soloLength.required=show;};
-  form.elements.vehicle.addEventListener('change',()=>{if(form.elements.vehicle.value==='solo'&&!form.elements.soloLength.value)form.elements.soloLength.value='6m';toggleSolo();});toggleSolo();
+  form.elements.vehicle.addEventListener('change',()=>{if(form.elements.vehicle.value==='solo'&&!form.elements.soloLength.value)form.elements.soloLength.value='6';toggleSolo();});toggleSolo();
   const routeControl=attachRateLocations({statusHost:root.querySelector('#rateCalculatorRoutes'),getRoute:()=>({...getRoute(),vehicle_type:selectedVehicle()}),routeFields:['origin','destination','vehicle','soloLength'].map(k=>form.elements[k]),distanceInput:form.elements.distance,token,isCurrent:alive,onDistance:(km,source)=>{if(source)form.elements.distance.dataset.source=source;else delete form.elements.distance.dataset.source;}});
   const historyController=createRateHistory({
     root:root.querySelector('#rateHistoryPanel'),supabase,userId,isCurrent:alive,
@@ -174,7 +174,7 @@ export function mountRateAnalysis({root,supabase,userId,token,isCurrent}) {
     const value=name=>form.elements[name].value;
     const qty=name=>value(name)==='' ? null : Number(value(name));
     const quote={...getRoute(),sale_date:value('date'),distance_km:qty('distance'),vehicle_type:selectedVehicle(),body_type:value('body'),
-      return_load:value('returnLoad'),load_details:{weight_t:qty('weight'),loading_m:qty('metres'),adr:form.elements.adr.checked,tail_lift:form.elements.tail_lift.checked,temperature:qty('temperature')}};
+      return_load:value('returnLoad'),load_details:{solo_length_m:value('vehicle')==='solo'?qty('soloLength'):null,weight_t:qty('weight'),loading_m:qty('metres'),adr:form.elements.adr.checked,tail_lift:form.elements.tail_lift.checked,temperature:qty('temperature')}};
     const verified=root.querySelector('#rateMarketConfirm').checked;
     const lines=root.querySelector('#rateActualQuotes').value.split(/\r?\n/).map(x=>x.trim()).filter(Boolean);
     const parsed=lines.map(line=>/^\d{1,5}(?:[.,]\d{1,2})?$/.test(line) ? Number(line.replace(',','.')) : NaN);
