@@ -6,6 +6,21 @@ function compact(s){return normalize(s).replace(/[ -]/g,'');}
 export function completePostcode(postcode,country){const c=compact(postcode);if(LENGTH[country])return /^\d+$/.test(c)&&c.length===LENGTH[country];if(country==='GB')return /^(?:[A-Z]{1,2}\d[A-Z\d]?\d[A-Z]{2}|GIR0AA)$/.test(c);if(country==='NL')return /^\d{4}[A-Z]{2}$/.test(c);if(country==='IE')return /^[A-Z]\d[A-Z\d][A-Z\d]{4}$/.test(c);return /^[A-Z0-9]{4,8}$/.test(c);}
 export function safeRoute(getRoute){const input=getRoute()||{};const data=Object.fromEntries(KEYS.map(k=>[k,normalize(input[k])]));data.vehicle_type=String(input.vehicle_type||'');if(!data.vehicle_type||!['origin','destination'].every(side=>/^[A-Z]{2}$/.test(data[side+'_country'])&&completePostcode(data[side+'_postcode'],data[side+'_country'])))return null;return data;}
 const signature=route=>route?JSON.stringify(route):'';
+export function routeFailureMessage(status,data={}){
+  const stage=({loading:'Loading lookup',delivery:'Delivery lookup',directions:'Road directions',routing:'Routing'})[data.stage]||'Routing';
+  const upstream=Number.isInteger(data.upstreamStatus)&&data.upstreamStatus>=400&&data.upstreamStatus<=599?' ('+data.upstreamStatus+')':'';
+  if(data.code==='provider_auth')return 'Routing API key rejected'+upstream+'. Check Cloudflare secret.';
+  if(status===401||status===403)return 'Sign in again to calculate km.';
+  if(data.code==='loading_postcode')return 'Loading postcode not found. Enter km manually.';
+  if(data.code==='delivery_postcode')return 'Delivery postcode not found. Enter km manually.';
+  if(data.code==='postcode')return 'Same postcode. Enter local km manually.';
+  if(data.code==='route_limit'||status===429)return 'Route limit or busy. Try again shortly.';
+  if(data.code==='provider_timeout')return stage+' timed out. Enter km manually.';
+  if(data.code==='provider_http')return stage+' failed'+upstream+'. Enter km manually.';
+  if(data.code==='provider_network'||data.code==='provider_response')return stage+' unavailable. Enter km manually.';
+  if(status===503)return 'Automatic km not configured. Enter km manually.';
+  return 'Road route unavailable. Enter km manually.';
+}
 function textNode(tag,text,cls){const node=document.createElement(tag);node.textContent=text;if(cls)node.className=cls;return node;}
 export function attachRateLocations({getRoute,routeFields=[],distanceInput,token,isCurrent=()=>true,onDistance=()=>{},statusHost}){
   if(!distanceInput||!statusHost||typeof getRoute!=='function')return {destroy(){},refresh(){},getSource(){return null;}};
@@ -21,7 +36,7 @@ export function attachRateLocations({getRoute,routeFields=[],distanceInput,token
     const response=await fetch('/api/rate-route',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+bearer},body:JSON.stringify(route),signal:here.signal});const data=await response.json().catch(()=>({}));
     if(!alive()||ticket!==version||manual||signature(safeRoute(getRoute))!==stamp)return;
     const first=data.routes?.find(r=>Number.isFinite(r?.km)&&r.km>0);
-    if(!response.ok||!first){message(response.status===503?'Automatic km unavailable. Enter km manually.':'Road route unavailable. Enter km manually.');return;}
+    if(!response.ok||!first){message(routeFailureMessage(response.status,data));return;}
     const mode=data.mode==='heavy_truck'?'truck estimate':data.mode==='light_truck'?'light truck estimate':'car-route estimate';const provider=data.provider==='openrouteservice'?'openrouteservice':'Geoapify';
     const kind=`${provider} · ${mode}`;update(String(first.km),kind);message(`${mode} · editable`);credit.replaceChildren();const a=document.createElement('a');a.textContent=provider;a.href=provider==='openrouteservice'?'https://openrouteservice.org/':'https://www.geoapify.com/';a.rel='noopener noreferrer';a.target='_blank';const osm=document.createElement('a');osm.textContent='OpenStreetMap contributors';osm.href='https://www.openstreetmap.org/copyright';osm.rel='noopener noreferrer';osm.target='_blank';credit.append('© ',a,provider==='openrouteservice'?' by HeiGIT · Data from ':' · © ',osm);credit.hidden=false;
   }catch(e){if(alive()&&ticket===version&&!manual)message(e.name==='AbortError'?'Route timed out. Enter km manually.':'Route unavailable. Enter km manually.');}finally{clearTimeout(timeout);}}

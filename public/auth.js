@@ -1,7 +1,7 @@
 
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import { showDocuments, clearDocuments } from '/assistant-documents.js?rev=4';
-import { mountRateAnalysis } from '/rate-analysis.js?rev=5';
+import { mountRateAnalysis } from '/rate-analysis.js?rev=6';
 
 const overlay = document.getElementById('authOverlay');
 const authMessage = document.getElementById('authMessage');

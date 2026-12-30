@@ -167,9 +167,56 @@ async function getRoutes(from, to, mode, kind, env) {
 // https://giscience.github.io/openrouteservice/api-reference/endpoints/directions/requests-and-return-types
 // https://giscience.github.io/openrouteservice/api-reference/endpoints/geocoder/
 const ORS_COUNTRY3={AT:'AUT',BE:'BEL',BG:'BGR',CH:'CHE',CZ:'CZE',DE:'DEU',DK:'DNK',EE:'EST',ES:'ESP',FI:'FIN',FR:'FRA',GB:'GBR',GR:'GRC',HR:'HRV',HU:'HUN',IE:'IRL',IT:'ITA',LT:'LTU',LU:'LUX',LV:'LVA',NL:'NLD',NO:'NOR',PL:'POL',PT:'PRT',RO:'ROU',SE:'SWE',SI:'SVN',SK:'SVK',TR:'TUR',UA:'UKR'};
-async function orsJson(path,params,env,body){const url=new URL(path,'https://api.heigit.org');for(const [k,v] of Object.entries(params||{}))url.searchParams.set(k,v);const response=await fetch(url.toString(),{method:body?'POST':'GET',headers:{Authorization:env.ORS_API_KEY,Accept:'application/json','Content-Type':'application/json'},...(body?{body:JSON.stringify(body)}:{}),redirect:'error',signal:AbortSignal.timeout(9000)});if(response.status===429||response.status===402)throw {routeCode:'route_limit'};if(!response.ok)throw {routeCode:'route_unavailable'};return response.json();}
-async function orsPoint(place,env){const cacheKey='ors:'+place.code+':'+place.compact;const cached=getCached(placeCache,cacheKey);if(cached)return cached;const data=await orsJson('/pelias/v1/search',{text:place.normalized,'boundary.country':place.code,layers:'postalcode',size:'5'},env);const matches=(data?.features||[]).filter(f=>{const p=f?.properties;return p&&p.layer==='postalcode'&&[place.code,ORS_COUNTRY3[place.code]].filter(Boolean).includes(String(p.country_a||'').toUpperCase())&&safePost(p.postalcode||p.name).replace(/^(LT|LV)(?=\d)/,'')===place.compact&&validCoordinates(f.geometry?.coordinates);}).map(f=>f.geometry.coordinates.slice(0,2));if(!matches.length)return null;const p=matches[0];if(matches.some(q=>Math.hypot((q[0]-p[0])*Math.cos(p[1]*Math.PI/180),q[1]-p[1])*111>25))return null;saveCached(placeCache,cacheKey,p,postalTtl,200);return p;}
-async function orsRoutes(start,end,mode,env){const profile=mode==='heavy_truck'?'driving-hgv':'driving-car';const data=await orsJson('/openrouteservice/v2/directions/'+profile+'/geojson',{},env,{coordinates:[start,end],instructions:false,units:'m'});return (data?.features||[]).flatMap(feature=>{const summary=feature?.properties?.summary;if(!Number.isFinite(summary?.distance)||summary.distance<=0)return [];return [{kind:'balanced',km:Math.max(.1,Math.round(summary.distance/100)/10),minutes:Number.isFinite(summary.duration)?Math.round(summary.duration/60):null,toll:false,ferry:false,path:sampleGeometry(feature.geometry)}];}).slice(0,3);}
+// Photon replaced Pelias in December 2026: https://ask.openrouteservice.org/t/deprecating-geocoding-service-pelias-in-favour-of-photon/8276
+async function orsJson(path,params,env,body,stage){
+  const url=new URL(path,'https://api.heigit.org');for(const [k,v] of Object.entries(params||{}))url.searchParams.set(k,v);
+  const apiKey=String(env.ORS_API_KEY||'').trim();
+  if(!apiKey||/^\*+$/.test(apiKey))throw {routeCode:'provider_auth',stage,status:403};
+  let response;
+  try {response=await fetch(url.toString(),{method:body?'POST':'GET',headers:{Authorization:apiKey,Accept:'application/json',...(body?{'Content-Type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{}),redirect:'error',signal:AbortSignal.timeout(8000)});}
+  catch(error){throw {routeCode:['AbortError','TimeoutError'].includes(error?.name)?'provider_timeout':'provider_network',stage};}
+  if(response.status===429||response.status===402)throw {routeCode:'route_limit',stage};
+  if(response.status===401||response.status===403)throw {routeCode:'provider_auth',stage,status:response.status};
+  if(!response.ok)throw {routeCode:'provider_http',stage,status:response.status};
+  try {return await response.json();} catch {throw {routeCode:'provider_response',stage};}
+}
+function chosenPostalPoint(matches){
+  if(!matches.length)return null;
+  const p=matches[0];
+  if(matches.some(q=>Math.hypot((q[0]-p[0])*Math.cos(p[1]*Math.PI/180),q[1]-p[1])*111>25))return null;
+  return p;
+}
+function exactPostal(value,place){return safePost(value).replace(/^(LT|LV)(?=\d)/,'')===place.compact;}
+async function orsPoint(place,env,stage){
+  const key='ors-photon:'+place.code+':'+place.compact,cached=getCached(placeCache,key);if(cached)return cached;
+  let photonError,point=null;
+  try {
+    const data=await orsJson('/photon/v1/structured',{postcode:place.normalized,countrycode:place.code,limit:'7'},env,null,stage);
+    const matches=(Array.isArray(data?.features)?data.features:[]).filter(f=>{
+      const p=f?.properties;return p&&String(p.countrycode||'').toUpperCase()===place.code&&exactPostal(p.postcode,place)&&validCoordinates(f.geometry?.coordinates);
+    }).map(f=>f.geometry.coordinates.slice(0,2));
+    point=chosenPostalPoint(matches);
+  } catch(error){if(['provider_auth','route_limit'].includes(error?.routeCode))throw error;photonError=error;}
+  // Exact postcode fallback during the provider's announced Pelias transition.
+  if(!point){
+    try{
+      const data=await orsJson('/pelias/v1/search',{text:place.normalized,'boundary.country':ORS_COUNTRY3[place.code]||place.code,layers:'postalcode',size:'5'},env,null,stage);
+      const matches=(Array.isArray(data?.features)?data.features:[]).filter(f=>{
+        const p=f?.properties;return p&&p.layer==='postalcode'&&[place.code,ORS_COUNTRY3[place.code]].filter(Boolean).includes(String(p.country_a||'').toUpperCase())&&exactPostal(p.postalcode||p.name,place)&&validCoordinates(f.geometry?.coordinates);
+      }).map(f=>f.geometry.coordinates.slice(0,2));point=chosenPostalPoint(matches);
+    }catch(error){if(['provider_auth','route_limit'].includes(error?.routeCode))throw error;if(photonError)throw photonError;}
+  }
+  if(point)saveCached(placeCache,key,point,postalTtl,200);
+  return point;
+}
+async function orsRoutes(start,end,mode,env){
+  const profile=mode==='heavy_truck'?'driving-hgv':'driving-car';
+  const data=await orsJson('/openrouteservice/v2/directions/'+profile+'/geojson',{},env,{coordinates:[start,end],instructions:false,units:'m'},'directions');
+  return (Array.isArray(data?.features)?data.features:[]).flatMap(feature=>{
+    const summary=feature?.properties?.summary;if(!Number.isFinite(summary?.distance)||summary.distance<=0)return [];
+    return [{kind:'balanced',km:Math.max(.1,Math.round(summary.distance/100)/10),minutes:Number.isFinite(summary.duration)?Math.round(summary.duration/60):null,toll:false,ferry:false,path:sampleGeometry(feature.geometry)}];
+  }).slice(0,3);
+}
 function distinctRoutes(routes) {
   return routes.filter((route, i) => !routes.slice(0,i).some(other =>
     Math.abs(route.km-other.km) < 1 &&
@@ -212,10 +259,9 @@ export async function handleRateRoute(request, env) {
   lastRequest = Date.now();
   try {
     const point=useOrs?orsPoint:postcodePoint;
-    const start = await point(from,env);
-    if (!start) return fail(422,'postcode','Origin postcode was not found or matched distant places. Check it or enter the distance manually.');
-    const end = await point(to,env);
-    if (!end) return fail(422,'postcode','Destination postcode was not found or matched distant places. Check it or enter the distance manually.');
+    const [start,end] = useOrs?await Promise.all([point(from,env,'loading'),point(to,env,'delivery')]):[await point(from,env),await point(to,env)];
+    if (!start) return fail(422,'loading_postcode','Loading postcode not found. Check the code or enter km manually.');
+    if (!end) return fail(422,'delivery_postcode','Delivery postcode not found. Check the code or enter km manually.');
     const balanced = useOrs?await orsRoutes(start,end,mode,env):await getRoutes(start,end,mode,'balanced',env);
     if (!balanced.length) return providerFailure();
     let short = [];
@@ -225,6 +271,15 @@ export async function handleRateRoute(request, env) {
     saveCached(routeCache,key,data,routeTtl,64);
     return result(200,data);
   } catch (error) {
-    return error?.routeCode === 'route_limit' ? limited() : providerFailure();
+    const stage=['loading','delivery','directions'].includes(error?.stage)?error.stage:'routing';
+    const upstreamStatus=Number.isInteger(error?.status)&&error.status>=400&&error.status<=599?error.status:null;
+    const diagnostic={stage,...(upstreamStatus?{upstreamStatus}:{})};
+    // Only fixed stage/category/status; never log addresses, credentials or provider body.
+    if(error?.routeCode==='route_limit')return limited();
+    if(error?.routeCode==='provider_auth')return result(502,{code:'provider_auth',error:'Routing API rejected its key.',...diagnostic});
+    if(error?.routeCode==='provider_timeout')return result(502,{code:'provider_timeout',error:'Routing provider timed out.',...diagnostic});
+    if(error?.routeCode==='provider_http')return result(502,{code:'provider_http',error:'Routing provider returned an error.',...diagnostic});
+    if(['provider_network','provider_response'].includes(error?.routeCode))return result(502,{code:error.routeCode,error:'Routing provider unavailable.',...diagnostic});
+    return providerFailure();
   } finally { busy = false; }
 }
