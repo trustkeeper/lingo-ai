@@ -1,5 +1,5 @@
-import {attachPostalSuggestions} from './postal-lookup.js';
-import {attachRateMap} from './rate-map.js?rev=1';
+import {attachPostalSuggestions} from './postal-lookup.js?rev=2';
+import {attachRateMap} from './rate-map.js?rev=2';
 const VEHICLES = Object.freeze({
   '3.5t': 'Van 3.5t', '6m': 'Solo · 6 m', '7m': 'Solo · 7 m', '8m': 'Solo · 8 m', '9m': 'Solo · 9 m',
   '13.6m': '13.6 LDM', other: 'Other (legacy)'
@@ -13,7 +13,7 @@ export function soloVehicleType(value){const n=validSoloLength(value);return n==
 export function soloLengthOf(row){return soloType(row?.vehicle_type)?validSoloLength(row?.load_details?.solo_length_m)??Number(row.vehicle_type.slice(0,-1)):null;}
 function vehicleLabel(row){const length=soloLengthOf(row);return length!==null?'Solo · '+length+' m':detailsOf(row).vehicle_other||VEHICLES[row.vehicle_type]||row.vehicle_type;}
 const BODIES = Object.freeze({ curtain: 'Curtain', reefer: 'Frigo', box: 'Box', other: 'Other' });
-const SELECT_FIELDS = 'id,user_id,sale_date,origin_country,origin_postcode,destination_country,destination_postcode,distance_km,carrier_price,customer_price,vehicle_type,body_type,load_details,client_name,notes';
+const SELECT_FIELDS = 'id,user_id,sale_date,created_at,origin_country,origin_postcode,destination_country,destination_postcode,distance_km,carrier_price,customer_price,vehicle_type,body_type,load_details,client_name,notes';
 const PAGE_SIZE = 100;
 const ROW_CAP = 5000;
 const VIEW_PAGE_SIZE = 100;
@@ -139,7 +139,20 @@ export function matchesLocationPrefix(country, postcode, query) {
 export function sortShipmentRows(rows, field='sale_date', direction='desc') {
   const values = {loading:r=>canonicalCountry(r.origin_country)+normalizeCode(r.origin_postcode), delivery:r=>canonicalCountry(r.destination_country)+normalizeCode(r.destination_postcode), client:r=>r.client_name||'', carrier:r=>detailsOf(r).carrier_name||'', vehicle:r=>vehicleLabel(r), carrierPerKm:r=>shipmentMetrics(r).carrierPerKm, vsEuroPerKm:r=>shipmentMetrics(r).vsEuroPerKm};
   const get=values[field] || (r=>r[field]);
-  return [...rows].sort((a,b)=>{const x=get(a),y=get(b); if(x==null)return y==null?0:1; if(y==null)return -1; const c=typeof x==='number'&&typeof y==='number'?x-y:String(x).localeCompare(String(y),undefined,{numeric:true,sensitivity:'base'});return direction==='asc'?c:-c;});
+  const sign=direction==='asc'?1:-1;
+  const stamp=r=>{const value=Date.parse(r.created_at||detailsOf(r).recorded_at||'');return Number.isFinite(value)?value:null;};
+  return rows.map((row,index)=>({row,index})).sort((a,b)=>{
+    const x=get(a.row),y=get(b.row);
+    if(x==null&&y!=null)return 1;if(y==null&&x!=null)return -1;
+    const c=x==null?0:typeof x==='number'&&typeof y==='number'?x-y:String(x).localeCompare(String(y),undefined,{numeric:true,sensitivity:'base'});
+    if(c)return sign*c;
+    if(field==='sale_date'){
+      const at=stamp(a.row),bt=stamp(b.row);
+      if(at!=null&&bt!=null&&at!==bt)return sign*(at-bt);
+      if(at==null&&bt!=null)return 1;if(bt==null&&at!=null)return -1;
+    }
+    return a.index-b.index;
+  }).map(item=>item.row);
 }
 export function filterShipmentRows(rows, filters = {}) {
   const oc = normalizeCode(filters.originCountry);
@@ -212,7 +225,7 @@ export async function readShipmentRows(supabase, userId, { signal, cap = ROW_CAP
     if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
     const end = Math.min(cap, offset + pageSize - 1);
     const query = supabase.from('shipments').select(SELECT_FIELDS, offset === 0 ? { count: 'exact' } : undefined)
-      .eq('user_id', userId).order('sale_date', { ascending: false }).order('id', { ascending: false }).range(offset, end);
+      .eq('user_id', userId).order('sale_date', { ascending: false }).order('created_at', { ascending: false, nullsFirst:false }).order('id', { ascending: false }).range(offset, end);
     const { data, error, count } = await attachSignal(query, signal);
     if (error) throw error;
     if (!Array.isArray(data)) throw new Error('Unexpected shipment history response');
@@ -391,7 +404,7 @@ export function createRateHistory({root, supabase, userId, routePicker, location
     else if (loading) status.textContent = 'Loading shipment history…';
     else if (!rows.length) status.textContent = 'No completed shipments recorded. Use “Add shipment” to start.';
     else if (!matches.length) status.textContent = 'No shipments match the current filters.';
-    else status.textContent = `Showing ${Math.min(matches.length,visibleLimit)} of ${matches.length} matching · ${rows.length} loaded`;
+    else status.textContent = matches.length>visibleLimit?`Showing ${visibleLimit} of ${matches.length} matching`:`${matches.length} shipment${matches.length===1?'':'s'}`;
     if (capped && !historyError) status.textContent += ` · Latest ${ROW_CAP.toLocaleString('en-GB')} shipments only.`;
     results.replaceChildren();
     if (matches.length) results.append(tableFor(matches.slice(0,visibleLimit)));

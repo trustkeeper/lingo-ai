@@ -1,5 +1,5 @@
 /* Interactive road-route editor; Leaflet 1.9.4 (BSD-2-Clause), loaded only when opened. */
-import {attachPostalSuggestions, POSTAL_COUNTRIES} from './postal-lookup.js';
+import {attachPostalSuggestions, POSTAL_COUNTRIES} from './postal-lookup.js?rev=2';
 import {safeRoute, completePostcode} from './rate-location.js';
 const TILE_URL='https://tile.openstreetmap.org/{z}/{x}/{y}.png';
 const MAX_WAYPOINTS=5;

@@ -66,3 +66,18 @@ body *,body input,body button,body select,body textarea{font-family:var(--font)!
 .rate-map-history-row .rate-note{margin:0 0 8px;}
 .rate-history .rate-table{min-width:1200px;}
 @media(max-width:900px){.rate-history-filters .rate-solo-field{flex:1 1 110px;min-width:110px}.rate-map-history-row>td{padding:6px!important;}}
+
+/* Place the editor title next to its content, keeping account controls at the top. */
+.main-area>.topbar{justify-content:flex-end;min-height:44px;border-bottom:1px solid #adb8c2;padding-bottom:12px;}
+.translator-heading{margin:19px 0 0;}
+.translator-heading h1{font:650 clamp(20px,2vw,25px)/1.25 var(--font);letter-spacing:-.7px;margin:0;color:#243444;}
+.translator-heading h1 span{color:#485f77;font-weight:500;}
+.main-area>.workspace{margin-top:11px;}
+@media(min-width:901px){.main-area>.translator-heading{margin-top:clamp(16px,calc(40vh - 286px),88px);}.main-area>.workspace{margin-top:11px;}}
+@media(max-width:620px){.translator-heading{margin-top:14px}.translator-heading h1{font-size:20px}.main-area>.workspace{margin-top:10px;}}
+/* Native multi-row scroll list: real codes and explicit fuzzy suggestions. */
+.postal-options{display:block;width:100%;min-width:0;height:auto;max-height:180px;overflow-y:auto;scrollbar-color:#8194a6 #ccd6df;padding:4px!important;line-height:1.55;border:1px solid #9db1c1!important;border-radius:6px!important;background:#d3dce4!important;color:#293d50!important;font:400 12px var(--font)!important;}
+.postal-options[hidden]{display:none!important;}
+.postal-options option{padding:5px 7px;min-height:24px;color:#293d50;background:#d3dce4;}
+.postal-options option:checked{background:#aebfd0;color:#20384e;}
+.postal-options option:disabled{color:#526a80;}

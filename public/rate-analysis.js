@@ -1,6 +1,6 @@
 import { estimateRate } from './rate-engine.js?rev=1';
-import { createRateHistory, parseShipmentLocation, soloVehicleType } from './rate-history.js?rev=9';
-import { attachPostalSuggestions } from './postal-lookup.js';
+import { createRateHistory, parseShipmentLocation, soloVehicleType } from './rate-history.js?rev=10';
+import { attachPostalSuggestions } from './postal-lookup.js?rev=2';
 import { attachRateLocations, safeRoute, routeFailureMessage } from './rate-location.js?rev=9';
 
 const eur = new Intl.NumberFormat('en-IE',{style:'currency',currency:'EUR',maximumFractionDigits:0});
