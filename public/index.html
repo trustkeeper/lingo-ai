@@ -4,17 +4,17 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta name="theme-color" content="#292d34" />
+  <meta name="theme-color" content="#313942" />
   <meta name="description" content="LINGO AI — multilingual translation and intelligent communication editing in English, Polish and Russian." />
   <title>LINGO AI — Translator & Communication Assistant</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="icon" type="image/png" sizes="32x32" href="/lingo-favicon.png" />
   <link rel="stylesheet" href="/styles.css?v=lingo-graphite-1" />
   <link rel="stylesheet" href="/assistant-documents.css?rev=4" />
   <link rel="stylesheet" href="/rate-analysis.css?rev=2" />
-  <link rel="stylesheet" href="/graphite.css?v=1" />
+  <link rel="stylesheet" href="/graphite.css?v=2" />
 </head>
 <body>
   <div class="app-shell">
@@ -34,19 +34,18 @@
       </nav>
 
       <div class="sidebar-bottom">
-        <div class="privacy-card"><span class="privacy-icon">✦</span><div><strong>Your words. Sharper.</strong><p>AI understands the meaning and purpose of your message and helps you express it naturally.</p></div></div>
+
         <div class="sidebar-foot">LINGO AI <span>·</span> FREE EDITION</div>
       </div>
     </aside>
 
     <main class="main-area">
       <header class="topbar">
-        <div><div class="eyebrow">AI WRITING WORKSPACE</div><h1>Translator <span>&</span> Editor</h1></div>
+        <div><h1>Translator <span>&</span> Editor</h1></div>
         <div class="top-right"><span class="free-pill"><i></i> Public Translator</span><button class="login-button" id="openAuth" type="button">Sign in <span>→</span></button></div>
       </header>
 
-      <section class="intro-row">
-        <div><h2>Say it your way. We will make it clearer.</h2><p>Write in any language — use a finished message, rough notes or simply explain what you want to communicate.</p></div>
+      <section class="translator-controls" aria-label="Translation settings">
         <div class="target-strip"><span class="target-strip-label" id="target-strip-label">Translate into</span>
           <div class="language-tabs" role="group" aria-labelledby="target-strip-label">
             <button type="button" class="language-tab" data-language="english" aria-label="English" aria-pressed="false"><img src="/flags/gb.svg" alt="" width="17" height="12" />EN</button>
@@ -57,33 +56,30 @@
           </div>
           <input type="hidden" id="targetLanguage" value="polish">
         </div>
-      </section>
-
-      <section class="style-section">
-        <div class="section-heading"><div><span class="eyebrow">CHOOSE YOUR TONE</span><h3>Communication Style</h3></div><span class="confidence-note"><span>✓</span> Confident communication in every style</span></div>
+        <div class="tone-strip"><span class="control-label">Communication style</span>
         <div class="style-grid" role="group" aria-label="Communication style">
-          <button class="style-card selected" data-style="business" type="button"><span class="style-symbol business-symbol">▤</span><span class="style-text"><strong>Business / Professional</strong></span><span class="radio-dot"></span></button>
-          <button class="style-card" data-style="assertive" type="button"><span class="style-symbol hard-symbol">↗</span><span class="style-text"><strong>Assertive / Direct</strong></span><span class="radio-dot"></span></button>
-          <button class="style-card" data-style="friendly" type="button"><span class="style-symbol friendly-symbol">☺</span><span class="style-text"><strong>Friendly / Natural</strong></span><span class="radio-dot"></span></button>
-          <button class="style-card" data-style="formal" type="button"><span class="style-symbol formal-symbol">§</span><span class="style-text"><strong>Formal / Legal</strong></span><span class="radio-dot"></span></button>
+          <button class="style-card selected" data-style="business" title="Business / Professional" aria-label="Business / Professional" type="button"><span class="style-symbol business-symbol">▤</span><span class="style-text"><strong>Professional</strong></span><span class="radio-dot"></span></button>
+          <button class="style-card" data-style="assertive" title="Assertive / Direct" aria-label="Assertive / Direct" type="button"><span class="style-symbol hard-symbol">↗</span><span class="style-text"><strong>Direct</strong></span><span class="radio-dot"></span></button>
+          <button class="style-card" data-style="friendly" title="Friendly / Natural" aria-label="Friendly / Natural" type="button"><span class="style-symbol friendly-symbol">☺</span><span class="style-text"><strong>Friendly</strong></span><span class="radio-dot"></span></button>
+          <button class="style-card" data-style="formal" title="Formal / Legal" aria-label="Formal / Legal" type="button"><span class="style-symbol formal-symbol">§</span><span class="style-text"><strong>Formal</strong></span><span class="radio-dot"></span></button>
+        </div>
         </div>
       </section>
 
       <section class="workspace">
         <div class="panel input-panel">
-          <div class="panel-head"><div><span class="panel-kicker">01 / INPUT</span><h3>Text or Idea</h3></div><span class="detect-badge"><i></i> Automatic language detection</span></div>
-          <textarea id="sourceText" maxlength="12000" placeholder="Write or paste your text here...&#10;&#10;You can also drag an image into this field or paste one with Cmd + V / Ctrl + V. LINGO AI will read the image and translate its text."></textarea>
+          <div class="panel-head"><div><h3>Text or Idea</h3></div><span class="detect-badge"><i></i> Automatic language detection</span></div>
+          <textarea id="sourceText" maxlength="12000" placeholder="Write or paste your text here…"></textarea>
           <div class="image-input-tools">
             <label class="image-upload-button" for="imageInput">▧ <span>Choose image</span></label>
             <input id="imageInput" type="file" accept="image/jpeg,image/png,image/webp,image/gif" hidden>
             <span class="image-upload-note">Or drag an image into the text field / paste it · JPG, PNG, WEBP or GIF · Up to 4 MB</span>
             <div class="image-preview" id="imagePreview" hidden><img id="imagePreviewImg" alt="Selected image preview"><span id="imageFileName"></span><button class="remove-image-button" id="removeImage" type="button" aria-label="Remove image">×</button></div>
           </div>
-          <div class="panel-foot"><span id="charCount">0 characters</span><div class="input-actions"><button class="text-action clear-action" id="clearSource" type="button">Clear</button></div></div>
+          <div class="panel-foot"><span id="charCount">0 characters</span><div class="input-actions"><button class="text-action clear-action" id="clearSource" type="button">Clear</button><button id="translateBtn" class="translate-button" type="button"><span class="button-icon">✧</span><span>Translate</span><span class="button-arrow">→</span></button></div></div>
         </div>
-        <div class="center-action"><div class="sparkle">✦</div><button id="translateBtn" class="translate-button" type="button"><span class="button-icon">✧</span><span>Translate</span><span class="button-arrow">→</span></button></div>
-        <div class="panel results-panel">
-          <div class="panel-head"><div><span class="panel-kicker">02 / RESULT</span><h3>Translation</h3></div><span class="result-status" id="resultStatus">Waiting for input</span></div>
+                <div class="panel results-panel">
+          <div class="panel-head"><div><h3>Translation</h3></div><span class="result-status" id="resultStatus">Waiting for input</span></div>
           <div class="result-card single-result-card">
             <div class="result-title"><div class="language-title"><img class="flag" id="targetLanguageFlag" src="/flags/pl.svg" alt="Polish flag"/><div><strong id="targetLanguageName">Polish</strong><small>Ready-to-use translation</small></div></div><button class="text-action" id="editResult" type="button" title="Edit translation" aria-label="Edit translation">✎</button><button class="copy-button" id="copyTranslation" type="button" disabled>▢ Copy</button></div>
             <div class="result-text placeholder" id="translationResult">Your translation will appear here...</div>
@@ -95,9 +91,10 @@
         </div>
       </section>
       <section class="document-qa panel">
-        <div class="panel-head"><div><span class="panel-kicker">03 / DOCUMENT REVIEW</span><h3>Ask a question about a PDF or text</h3></div><span class="detect-badge">AI document analysis</span></div>
-        <p class="qa-description">Upload a PDF or paste an email or transport order. Ask about terms or request a short reply in any language.</p>
-        
+        <div class="panel-head"><div><h3>Document review</h3></div><span class="detect-badge">AI document analysis</span></div>
+        <p class="qa-description">Upload a PDF or paste text directly in the question field.</p>
+
+        <div class="qa-content-grid">
         <div id="qaPdfSource">
         <div class="pdf-dropzone" id="pdfDropzone" tabindex="0" role="button" aria-label="Drop PDF files here or choose files">
           <span class="pdf-drop-icon">⇧</span><strong>Drag and drop PDF files here</strong><span>or choose one or two documents · Maximum 8 MB per PDF</span>
@@ -110,10 +107,13 @@
           <div class="pdf-selected-item" id="pdfSecondRow" hidden><span class="pdf-file-icon">PDF</span><span id="pdfSecondName">No second PDF</span><button type="button" id="removePdf2" aria-label="Remove second PDF">×</button></div>
         </div>
         </div>
-        
+
+        <div class="qa-question-side">
         <label class="qa-field-label" for="pdfQuestion">Question</label>
         <textarea id="pdfQuestion" class="qa-question" maxlength="12000" placeholder="Paste any text and add your question, or ask about the attached PDF. Default answer: Russian."></textarea>
         <div class="qa-actions"><button id="askPdf" class="translate-button" type="button"><span class="button-icon">✧</span><span>Ask AI</span><span class="button-arrow">→</span></button><button id="comparePdfs" class="compare-pdf-button" type="button" disabled>Compare PDFs</button><span id="qaStatus" class="result-status" role="status">PDF optional</span></div>
+        </div>
+        </div>
         <div id="qaAnswer" class="qa-answer" role="region" aria-label="AI answer" aria-live="polite" hidden></div>
         <div class="qa-history-tools">
           <button type="button" class="secondary-action" id="qaNew" hidden>New conversation</button>
