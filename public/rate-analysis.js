@@ -1,6 +1,7 @@
 import { estimateRate } from './rate-engine.js?rev=1';
-import { createRateHistory } from './rate-history.js?rev=3';
-import { attachRateLocations } from './rate-location.js?rev=3';
+import { createRateHistory, parseShipmentLocation } from './rate-history.js?rev=4';
+import { attachPostalSuggestions } from './postal-lookup.js';
+import { attachRateLocations } from './rate-location.js?rev=4';
 
 const eur = new Intl.NumberFormat('en-IE',{style:'currency',currency:'EUR',maximumFractionDigits:0});
 const num = new Intl.NumberFormat('en-IE',{maximumFractionDigits:2});
@@ -24,10 +25,8 @@ const workbook = `
         <h2>New rate estimate</h2>
         <p class="rate-note">Use comparable completed trips to estimate what a carrier may charge. Your price to the customer is your decision.</p>
         <div class="rate-fields">
-          <label>From country<input name="origin_country" placeholder="FR" maxlength="2" required pattern="[A-Za-z]{2}" autocomplete="off"></label>
-          <label>From postcode<input name="origin_postcode" placeholder="75001" maxlength="14" required autocomplete="off"></label>
-          <label>To country<input name="destination_country" placeholder="PL" maxlength="2" required pattern="[A-Za-z]{2}" autocomplete="off"></label>
-          <label>To postcode<input name="destination_postcode" placeholder="00-001" maxlength="14" required autocomplete="off"></label>
+          <label>Loading<input name="origin" placeholder="FR 75001 or Paris" maxlength="120" required autocomplete="off"></label>
+          <label>Delivery<input name="destination" placeholder="PL 00-001 or Warsaw" maxlength="120" required autocomplete="off"></label>
           <label>Distance (km)<input name="distance" type="number" step="0.1" min="1" max="20000" required inputmode="decimal"></label>
           <label>Quote date<input name="date" type="date" required></label>
           <label>Vehicle<select name="vehicle" required><option value="13.6m">13.6 LDM</option><option value="3.5t">Van 3.5t</option><option value="solo">Solo</option><option value="other">Other (legacy)</option></select></label>
@@ -115,11 +114,12 @@ export function mountRateAnalysis({root,supabase,userId,token,isCurrent}) {
   const form=root.querySelector('#rateEstimateForm');
   form.elements.date.value=localDate();
   const result=root.querySelector('#rateEstimateResult');
-  const getRoute=()=>Object.fromEntries(['origin_country','origin_postcode','destination_country','destination_postcode'].map(key=>[key,form.elements[key].value.trim().toUpperCase()]));
+  const getRoute=()=>Object.fromEntries(['origin','destination'].flatMap(side=>{const p=parseShipmentLocation(form.elements[side].value);return [[side+'_country',p.country],[side+'_postcode',p.postcode]];}));
+  const stopPostal=['origin','destination'].map(side=>attachPostalSuggestions(form.elements[side]));
   const selectedVehicle=()=>form.elements.vehicle.value==='solo'?form.elements.soloLength.value:form.elements.vehicle.value;
   const toggleSolo=()=>{const show=form.elements.vehicle.value==='solo';root.querySelector('#calcSoloLength').hidden=!show;form.elements.soloLength.disabled=!show;form.elements.soloLength.required=show;};
-  form.elements.vehicle.addEventListener('change',toggleSolo);toggleSolo();
-  const routeControl=attachRateLocations({statusHost:root.querySelector('#rateCalculatorRoutes'),getRoute:()=>({...getRoute(),vehicle_type:selectedVehicle()}),routeFields:['origin_country','origin_postcode','destination_country','destination_postcode','vehicle','soloLength'].map(k=>form.elements[k]),distanceInput:form.elements.distance,token,isCurrent:alive,onDistance:(km,source)=>{if(source)form.elements.distance.dataset.source=source;else delete form.elements.distance.dataset.source;}});
+  form.elements.vehicle.addEventListener('change',()=>{if(form.elements.vehicle.value==='solo'&&!form.elements.soloLength.value)form.elements.soloLength.value='6m';toggleSolo();});toggleSolo();
+  const routeControl=attachRateLocations({statusHost:root.querySelector('#rateCalculatorRoutes'),getRoute:()=>({...getRoute(),vehicle_type:selectedVehicle()}),routeFields:['origin','destination','vehicle','soloLength'].map(k=>form.elements[k]),distanceInput:form.elements.distance,token,isCurrent:alive,onDistance:(km,source)=>{if(source)form.elements.distance.dataset.source=source;else delete form.elements.distance.dataset.source;}});
   const historyController=createRateHistory({
     root:root.querySelector('#rateHistoryPanel'),supabase,userId,isCurrent:alive,
     locationPicker: options=>attachRateLocations({...options,token,isCurrent:()=>alive()&&(options.isCurrent?.()??true)}),
@@ -186,5 +186,5 @@ export function mountRateAnalysis({root,supabase,userId,token,isCurrent}) {
     paintEstimate(result,estimate,quote,qty('sell'));
     if(historyStatus.capped) result.append(node('p','Only the newest portion of your history was loaded.','rate-note'));
   });
-  return {dispose:()=>{routeControl?.destroy?.();historyController?.dispose?.();}};
+  return {dispose:()=>{stopPostal.forEach(stop=>stop());routeControl?.destroy?.();historyController?.dispose?.();}};
 }

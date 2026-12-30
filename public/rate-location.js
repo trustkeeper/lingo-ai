@@ -9,28 +9,29 @@ const signature=route=>route?JSON.stringify(route):'';
 function textNode(tag,text,cls){const node=document.createElement(tag);node.textContent=text;if(cls)node.className=cls;return node;}
 export function attachRateLocations({getRoute,routeFields=[],distanceInput,token,isCurrent=()=>true,onDistance=()=>{},statusHost}){
   if(!distanceInput||!statusHost||typeof getRoute!=='function')return {destroy(){},refresh(){},getSource(){return null;}};
-  const box=textNode('div','','rate-location-status'),status=textNode('p','Enter full postcodes at both ends; distance will be suggested automatically.','rate-note');status.setAttribute('role','status');
-  const credit=textNode('p','','rate-note');credit.hidden=true;const reset=textNode('button','Use automatic estimate','secondary-action');reset.type='button';reset.hidden=true;box.append(status,credit,reset);statusHost.append(box);
+  const box=textNode('div','','rate-location-status'),status=textNode('p','','rate-note');status.setAttribute('role','status');status.hidden=true;
+  const credit=textNode('p','','rate-note');credit.hidden=true;box.append(status,credit);statusHost.append(box);
   let version=0,timer=null,controller=null,dead=false,previous='',source=null,manual=distanceInput.value!=='';let activeValue=null;const initialStamp=signature(safeRoute(getRoute));let preserved=manual;
   const alive=()=>!dead&&isCurrent()&&box.isConnected;
+  function message(value){status.textContent=value;status.hidden=!value;box.hidden=!value&&credit.hidden;}
   function update(value,kind){distanceInput.value=value;source=kind;activeValue=kind?String(value):null;onDistance(value,kind);}
   async function lookup(route,stamp,ticket){if(!alive()||ticket!==version||manual)return;const here=new AbortController();controller=here;const timeout=setTimeout(()=>here.abort(),30000);try{
-    status.textContent='Calculating road distance…';const bearer=typeof token==='function'?await token():token;if(!alive()||ticket!==version||manual)return;
-    if(!bearer){status.textContent='Sign in to calculate a route or enter kilometres manually.';return;}
+    message('Calculating road distance…');const bearer=typeof token==='function'?await token():token;if(!alive()||ticket!==version||manual)return;
+    if(!bearer){message('Sign in to calculate km.');return;}
     const response=await fetch('/api/rate-route',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+bearer},body:JSON.stringify(route),signal:here.signal});const data=await response.json().catch(()=>({}));
     if(!alive()||ticket!==version||manual||signature(safeRoute(getRoute))!==stamp)return;
     const first=data.routes?.find(r=>Number.isFinite(r?.km)&&r.km>0);
-    if(!response.ok||!first){status.textContent=typeof data.error==='string'?data.error:'No road route found. Enter kilometres manually.';return;}
+    if(!response.ok||!first){message(response.status===503?'Automatic km unavailable. Enter km manually.':'Road route unavailable. Enter km manually.');return;}
     const mode=data.mode==='heavy_truck'?'truck estimate':data.mode==='light_truck'?'light truck estimate':'car-route estimate';const provider=data.provider==='openrouteservice'?'openrouteservice':'Geoapify';
-    const kind=`${provider} · ${mode}`;update(String(first.km),kind);status.textContent=`${first.km.toLocaleString()} km · ${mode}. Adjust manually for the actual route.`;credit.replaceChildren();const a=document.createElement('a');a.textContent=provider;a.href=provider==='openrouteservice'?'https://openrouteservice.org/':'https://www.geoapify.com/';a.rel='noopener noreferrer';a.target='_blank';const osm=document.createElement('a');osm.textContent='OpenStreetMap contributors';osm.href='https://www.openstreetmap.org/copyright';osm.rel='noopener noreferrer';osm.target='_blank';credit.append('© ',a,provider==='openrouteservice'?' by HeiGIT · Data from ':' · © ',osm);credit.hidden=false;
-  }catch(e){if(alive()&&ticket===version&&!manual)status.textContent=e.name==='AbortError'?'Route lookup timed out; enter kilometres manually.':'Route lookup unavailable; enter kilometres manually.';}finally{clearTimeout(timeout);}}
-  function refresh(force=false){const route=safeRoute(getRoute),stamp=signature(route);if(!force&&stamp===previous)return;previous=stamp;clearTimeout(timer);controller?.abort();const ticket=++version;credit.hidden=true;if(preserved&&route&&stamp!==initialStamp){preserved=false;manual=false;update('',null);}reset.hidden=!manual||!route;
-    if(manual){status.textContent='Manual distance kept. Change it yourself or choose the automatic estimate.';return;}
+    const kind=`${provider} · ${mode}`;update(String(first.km),kind);message(`${mode} · editable`);credit.replaceChildren();const a=document.createElement('a');a.textContent=provider;a.href=provider==='openrouteservice'?'https://openrouteservice.org/':'https://www.geoapify.com/';a.rel='noopener noreferrer';a.target='_blank';const osm=document.createElement('a');osm.textContent='OpenStreetMap contributors';osm.href='https://www.openstreetmap.org/copyright';osm.rel='noopener noreferrer';osm.target='_blank';credit.append('© ',a,provider==='openrouteservice'?' by HeiGIT · Data from ':' · © ',osm);credit.hidden=false;
+  }catch(e){if(alive()&&ticket===version&&!manual)message(e.name==='AbortError'?'Route timed out. Enter km manually.':'Route unavailable. Enter km manually.');}finally{clearTimeout(timeout);}}
+  function refresh(force=false){const route=safeRoute(getRoute),stamp=signature(route);if(!force&&stamp===previous)return;previous=stamp;clearTimeout(timer);controller?.abort();const ticket=++version;credit.hidden=true;if(preserved&&route&&stamp!==initialStamp){preserved=false;manual=false;update('',null);}
+    if(manual){message('');return;}
     if(source&&activeValue===String(distanceInput.value))update('',null);
-    if(!route){status.textContent='Enter full postcodes at both ends; distance will be suggested automatically.';return;}
-    status.textContent='Waiting for the completed route…';timer=setTimeout(()=>lookup(route,stamp,ticket),900);
+    if(!route){message('');return;}
+    message('Calculating road distance…');timer=setTimeout(()=>lookup(route,stamp,ticket),150);
   }
-  function lockManual(){preserved=false;manual=true;source=null;activeValue=null;version++;clearTimeout(timer);controller?.abort();credit.hidden=true;reset.hidden=!safeRoute(getRoute);status.textContent='Manual distance kept. Adjust it if needed.';onDistance(distanceInput.value,null);}
-  function onRoute(e){if(!e.isComposing)refresh();}for(const field of routeFields){field?.addEventListener('input',onRoute);field?.addEventListener('change',onRoute);field?.addEventListener('compositionend',onRoute);}distanceInput.addEventListener('input',lockManual);reset.addEventListener('click',()=>{preserved=false;manual=false;update('',null);refresh(true);});refresh(true);
+  function lockManual(){preserved=false;manual=true;source=null;activeValue=null;version++;clearTimeout(timer);controller?.abort();credit.hidden=true;message('');onDistance(distanceInput.value,null);}
+  function onRoute(e){if(!e.isComposing)refresh();}for(const field of routeFields){field?.addEventListener('input',onRoute);field?.addEventListener('change',onRoute);field?.addEventListener('compositionend',onRoute);}distanceInput.addEventListener('input',lockManual);refresh(true);
   return {destroy(){dead=true;version++;clearTimeout(timer);controller?.abort();for(const field of routeFields){field?.removeEventListener('input',onRoute);field?.removeEventListener('change',onRoute);field?.removeEventListener('compositionend',onRoute);}distanceInput.removeEventListener('input',lockManual);box.remove();},refresh(){refresh(true);},getSource(){return source;}};
 }

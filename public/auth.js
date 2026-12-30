@@ -1,7 +1,7 @@
 
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import { showDocuments, clearDocuments } from '/assistant-documents.js?rev=4';
-import { mountRateAnalysis } from '/rate-analysis.js?rev=3';
+import { mountRateAnalysis } from '/rate-analysis.js?rev=4';
 
 const overlay = document.getElementById('authOverlay');
 const authMessage = document.getElementById('authMessage');
@@ -9,8 +9,8 @@ const loginForm = document.getElementById('loginForm');
 const privateView = document.getElementById('privateView');
 const publicShell = document.querySelector('.app-shell');
 const publicMain = document.querySelector('.main-area');
-const workspaceNav = document.querySelector('[data-view="private"]');
-const workspaceSubnav = document.getElementById('workspaceSubnav');
+const assistantNav = document.querySelector('[data-view="assistant"]');
+const ratesNav = document.querySelector('[data-view="rates"]');
 const translatorNav = document.querySelector('[data-view="translator"]');
 const authState = document.getElementById('authState');
 const logoutButton = document.getElementById('logoutButton');
@@ -79,11 +79,11 @@ function closeLogin() {
   overlay.hidden = true;
 }
 
-let workspaceCloseTimer;
-function discloseWorkspace(open){
-  clearTimeout(workspaceCloseTimer);workspaceNav.setAttribute('aria-expanded',String(open));
-  if(open){workspaceSubnav.hidden=false;workspaceSubnav.classList.remove('closing');workspaceSubnav.inert=false;}
-  else{if(workspaceSubnav.hidden)return;workspaceSubnav.inert=true;workspaceSubnav.classList.add('closing');workspaceCloseTimer=setTimeout(()=>{workspaceSubnav.hidden=true;workspaceSubnav.classList.remove('closing');},window.matchMedia('(prefers-reduced-motion: reduce)').matches?0:180);}
+function setActiveNav(current){
+  for(const item of [assistantNav,ratesNav,translatorNav]){
+    item.classList.toggle('active',item===current);
+    if(item===current)item.setAttribute('aria-current','page');else item.removeAttribute('aria-current');
+  }
 }
 function showPrivateView() {
   closeRateAnalysis();
@@ -94,9 +94,7 @@ function showPrivateView() {
   workspaceContent.hidden = false;
   logisticsScreen.hidden = true;
   spamExScreen.hidden = true;
-  workspaceNav.classList.add('active');
-  discloseWorkspace(true);
-  translatorNav.classList.remove('active');
+  setActiveNav(assistantNav);
   renderAuthenticatedState();
   window.scrollTo(0, 0);
 }
@@ -106,9 +104,7 @@ function showPublicView() {
   privateView.hidden = true;
   publicMain.hidden = false;
   publicShell.classList.remove('workspace-mode');
-  workspaceNav.classList.remove('active');
-  discloseWorkspace(false);
-  translatorNav.classList.add('active');
+  setActiveNav(translatorNav);
   window.scrollTo(0, 0);
 }
 
@@ -117,18 +113,15 @@ function showLogistics() {
   workspaceContent.hidden = true;
   spamExScreen.hidden = true;
   logisticsScreen.hidden = false;
+  setActiveNav(assistantNav);
   renderAuthenticatedState();
   window.scrollTo(0, 0);
   setAssistantView(assistantView, {force:true});
 }
 
 function showWorkspace() {
-  closeRateAnalysis();
-  logisticsScreen.hidden = true;
-  spamExScreen.hidden = true;
-  workspaceContent.hidden = false;
-  closeEditor();
-  window.scrollTo(0, 0);
+  showPrivateView();
+  showLogistics();
 }
 
 function closeRateAnalysis() {
@@ -145,6 +138,7 @@ function showRateAnalysis() {
   logisticsScreen.hidden = true;
   spamExScreen.hidden = true;
   rateScreen.hidden = false;
+  setActiveNav(ratesNav);
   window.scrollTo(0,0);
   const userId = currentSession?.user?.id;
   const guest = document.getElementById('rateGuest');
@@ -1053,14 +1047,14 @@ async function analyzeSpamEX() {
 
 document.getElementById('openAuth').addEventListener('click', () => {
   if (currentSession?.user) {
-    showPrivateView();
+    showWorkspace();
     renderAuthenticatedState();
   } else {
     openLogin();
   }
 });
 
-workspaceSignIn.addEventListener('click', openLogin);
+workspaceSignIn.addEventListener('click', ()=>{returnToRatesAfterLogin=!privateView.hidden&&!rateScreen.hidden;openLogin();});
 document.getElementById('closeAuth').addEventListener('click', closeLogin);
 document.getElementById('openLogistics').addEventListener('click', showLogistics);
 document.getElementById('openRateAnalysis').addEventListener('click', showRateAnalysis);
@@ -1077,23 +1071,9 @@ document.addEventListener('keydown', event => {
   if (event.key === 'Escape') closeLogin();
 });
 
-workspaceNav.addEventListener('click', showPrivateView);
-
+assistantNav.addEventListener('click', showWorkspace);
+ratesNav.addEventListener('click', showRateAnalysis);
 translatorNav.addEventListener('click', showPublicView);
-
-workspaceSubnav.addEventListener('click', event => {
-  const button = event.target.closest('[data-workspace-section]');
-  if (!button) return;
-
-  const section = button.dataset.workspaceSection;
-
-  if (section === 'assistant') {
-    showPrivateView();
-    showLogistics();
-  } else if (section === 'rates') {
-    showRateAnalysis();
-  }
-});
 
 loginForm.addEventListener('submit', async event => {
   event.preventDefault();
@@ -1123,8 +1103,8 @@ loginForm.addEventListener('submit', async event => {
     const reopenRates = returnToRatesAfterLogin;
     returnToRatesAfterLogin=false;
     closeLogin();
-    showPrivateView();
     if (reopenRates) showRateAnalysis();
+    else showWorkspace();
     renderAuthenticatedState();
   } catch (error) {
     showMessage(error.message || 'Sign-in failed. Check your email and password.', true);

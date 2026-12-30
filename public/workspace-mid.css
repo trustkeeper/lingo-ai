@@ -25,3 +25,15 @@ body{background-color:#c7cdd2;background-image:radial-gradient(ellipse at 30% 0%
 @media(max-width:620px){.workspace{margin-top:12px}.workspace .panel{min-height:300px}.source-tone-controls .style-card,.result-language-controls .language-tab{padding:4px 7px}.source-tone-controls{padding-bottom:8px}.main-area{padding-top:13px}}@media(prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important;animation:none!important;scroll-behavior:auto!important}}
 /* All workspace typography uses the same family, including legacy private components. */
 body *,body input,body button,body select,body textarea{font-family:var(--font)!important}body pre,body code{font-family:ui-monospace,SFMono-Regular,Consolas,monospace!important}.ad-preview,.ad-editor,.category-edit,.template-category-tabs .note-tab.active,.rate-route-sketch{background:#d0dbe4!important;border-color:#b0becb!important;color:#314d64!important}.assistant-column .note-tab,.assistant-column .note-move,.ad-folder,.ad-button,.ad-file,.category-edit,.note-card .note-body,.note-card-actions .small-action{font-size:12px}.assistant-column h2,.ad-header h2,.note-card h3{font-weight:650}.note-card .note-meta,.ad-filename small,.ad-folder>small{font-size:11px;color:#516779}.ad-editor label,.category-edit label{color:#455c71}.assistant-column .notes-search,.note-editor :is(input,textarea,select){font-size:13px!important}
+
+/* Fixed primary navigation and compact shipment search. */
+.side-nav .side-item {min-height:42px;width:100%;text-align:left;line-height:1.35;align-items:center;}
+.side-nav .side-item span:nth-child(2){min-width:0;white-space:normal;}
+.side-account[hidden],.back-button[hidden]{display:none!important;}
+.side-account{margin:4px 0;color:#d2dbe4!important;background:#465260;border:1px solid #5b6b7b;}
+.rate-history .rate-table{min-width:1140px;}
+.rate-history-filters label{min-width:90px;flex:1 1 98px;}
+.rate-history-filters .rate-actions{flex:0 0 auto;}
+.rate-location-status[hidden],.rate-location-status [hidden]{display:none!important;}
+.rate-location-status{padding:0 8px!important;margin:4px 0!important;}
+@media(max-width:900px){.sidebar-bottom{display:flex;align-items:center;gap:8px;margin-top:8px}.sidebar-bottom .sidebar-foot{display:none}.side-account{width:auto}.side-nav{display:flex;flex-wrap:wrap;gap:4px}.side-nav .side-item{width:auto;flex:1 1 130px;}.rate-history-filters label{min-width:110px;flex:1 1 110px;}}

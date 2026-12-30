@@ -14,7 +14,7 @@
   <link rel="stylesheet" href="/styles.css?v=lingo-graphite-1" />
   <link rel="stylesheet" href="/assistant-documents.css?rev=4" />
   <link rel="stylesheet" href="/rate-analysis.css?rev=2" />
-  <link rel="stylesheet" href="/workspace-mid.css?v=1" />
+  <link rel="stylesheet" href="/workspace-mid.css?v=2" />
 </head>
 <body>
   <div class="app-shell">
@@ -25,15 +25,14 @@
       </a>
       <div class="side-label">LINGO AI WORKSPACE</div>
       <nav class="side-nav" aria-label="Main navigation">
-        <button class="side-item active" data-view="translator" type="button"><span class="side-icon">⇄</span><span>Translator</span><span class="nav-tag public-tag">PUBLIC</span></button>
-        <button class="side-item" data-view="private" type="button" aria-expanded="false"><span class="side-icon">▦</span><span>Workspace</span><span class="nav-lock">⌄</span></button>
-        <div class="side-subnav workspace-subnav" id="workspaceSubnav" hidden>
-          <button type="button" data-workspace-section="assistant">Assistant</button>
-          <button type="button" data-workspace-section="rates">Rate Analysis</button>
-        </div>
+        <button class="side-item" data-view="assistant" type="button"><span class="side-icon">✎</span><span>Assistant</span></button>
+        <button class="side-item" data-view="rates" type="button"><span class="side-icon">↗</span><span>History / Rate Analysis</span></button>
+        <button class="side-item active" data-view="translator" type="button" aria-current="page"><span class="side-icon">⇄</span><span>Translator</span></button>
       </nav>
 
       <div class="sidebar-bottom">
+        <button class="side-item side-account" id="workspaceSignIn" type="button">Sign in</button>
+        <button class="side-item side-account" id="logoutButton" type="button" hidden>Sign out</button>
 
         <div class="sidebar-foot">LINGO AI <span>·</span> FREE EDITION</div>
       </div>
@@ -130,8 +129,8 @@
           <button class="private-module module-button" id="openRateAnalysis" type="button"><span class="module-icon">↗</span><span class="module-copy"><h2>Rate Analysis</h2><p>Completed shipment history and a private freight rate calculator.</p></span><span class="module-status">Open →</span></button>
         </div>
         <div class="auth-state" id="authState">Checking authentication…</div>
-        <button class="secondary-action" id="workspaceSignIn" type="button">Sign in to my workspace</button>
-        <button class="logout-button" id="logoutButton" type="button" hidden>Sign out</button>
+
+
       </section>
 
       <section class="module-screen" id="spamExScreen" hidden>
@@ -246,7 +245,7 @@
       </section>
 
       <section class="module-screen" id="rateAnalysisScreen" hidden>
-        <div class="module-screen-top"><button class="back-button" id="backFromRateAnalysis" type="button">← Workspace</button><span class="private-eyebrow">FREIGHT INTELLIGENCE</span></div>
+        <div class="module-screen-top"><button class="back-button" id="backFromRateAnalysis" type="button" hidden>← Workspace</button><span class="private-eyebrow">FREIGHT INTELLIGENCE</span></div>
         <div class="module-heading"><div><h1>Rate Analysis</h1><p>Your actual booked trips and evidence-based carrier estimates.</p></div></div>
         <div id="rateGuest" class="rate-panel" hidden>
           <h2>Private shipment history</h2><p>Sign in to record shipments and see estimates. Client names and confirmed rates are not public.</p>
@@ -256,7 +255,7 @@
       </section>
 
       <section class="module-screen" id="logisticsScreen" hidden>
-        <div class="module-screen-top"><button class="back-button" id="backToWorkspace" type="button">← Workspace</button><span class="private-eyebrow">ASSISTANT</span></div>
+        <div class="module-screen-top"><button class="back-button" id="backToWorkspace" type="button" hidden>← Workspace</button><span class="private-eyebrow">ASSISTANT</span></div>
         <div class="module-heading"><div><h1>Assistant</h1><p id="assistantStorage">Your personal notes and work templates.</p></div></div>
         <div class="assistant-views" role="group" aria-label="Assistant section">
           <button type="button" class="note-tab active" data-assistant-view="entries" aria-pressed="true">Notes &amp; Templates</button>
@@ -302,6 +301,6 @@
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
   <script src="/app.js?v=lingo-graphite-1"></script>
-  <script type="module" src="/auth.js?v=lingo-rates-3"></script>
+  <script type="module" src="/auth.js?v=lingo-rates-4"></script>
 </body>
 </html>
