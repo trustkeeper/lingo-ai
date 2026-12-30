@@ -1,7 +1,7 @@
 
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import { showDocuments, clearDocuments } from '/assistant-documents.js?rev=4';
-import { mountRateAnalysis } from '/rate-analysis.js?rev=8';
+import { mountRateAnalysis } from '/rate-analysis.js?rev=9';
 
 const overlay = document.getElementById('authOverlay');
 const authMessage = document.getElementById('authMessage');
@@ -1439,3 +1439,4 @@ if (!supabase) {
 
 updateProfileCount();
 updateBulkCount();
+showRateAnalysis();

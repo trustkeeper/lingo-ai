@@ -7,7 +7,7 @@ export function completePostcode(postcode,country){const c=compact(postcode);if(
 export function safeRoute(getRoute){const input=getRoute()||{};const data=Object.fromEntries(KEYS.map(k=>[k,normalize(input[k])]));data.vehicle_type=String(input.vehicle_type||'');for(const side of ['origin','destination'])data[side+'_city']=String(input[side+'_city']||'').trim().slice(0,160);if(!data.vehicle_type||!['origin','destination'].every(side=>/^[A-Z]{2}$/.test(data[side+'_country'])&&completePostcode(data[side+'_postcode'],data[side+'_country'])))return null;return data;}
 const signature=route=>route?JSON.stringify(route):'';
 export function routeFailureMessage(status,data={}){
-  const stage=({loading:'Loading lookup',delivery:'Delivery lookup',directions:'Road directions',matrix:'Road matrix',routing:'Routing'})[data.stage]||'Routing';
+  const stage=({loading:'Loading lookup',delivery:'Delivery lookup',directions:'Road directions',matrix:'Road matrix',waypoint:'Waypoint lookup',routing:'Routing'})[data.stage]||'Routing';
   const upstream=Number.isInteger(data.upstreamStatus)&&data.upstreamStatus>=200&&data.upstreamStatus<=599?' ('+data.upstreamStatus+(Number.isInteger(data.upstreamCode)?'/'+data.upstreamCode:'')+')':'';
   if(data.code==='provider_auth')return 'Routing API key rejected'+upstream+'. Check Cloudflare secret.';
   if(status===401||status===403)return 'Sign in again to calculate km.';
@@ -21,6 +21,7 @@ export function routeFailureMessage(status,data={}){
   if(data.code==='provider_network')return stage+' network error ('+(data.transport||'no HTTP response')+'). Enter km manually.';
   if(data.code==='provider_response')return stage+' unreadable response'+upstream+'. Enter km manually.';
   if(data.code==='route_no_road')return 'No road route found. Enter km manually.';
+  if(data.code==='waypoint'||data.code==='waypoints'||data.code==='waypoint_postcode')return 'Check the intermediate waypoint.';
   if(status===503)return 'Automatic km not configured. Enter km manually.';
   return 'Road route unavailable. Enter km manually.';
 }
@@ -29,10 +30,10 @@ export function attachRateLocations({getRoute,routeFields=[],distanceInput,token
   if(!distanceInput||!statusHost||typeof getRoute!=='function')return {destroy(){},refresh(){},getSource(){return null;}};
   const box=textNode('div','','rate-location-status'),status=textNode('p','','rate-note');status.setAttribute('role','status');status.hidden=true;
   const credit=textNode('p','','rate-note');credit.hidden=true;box.append(status,credit);statusHost.append(box);
-  let version=0,timer=null,controller=null,dead=false,previous='',source=null,manual=distanceInput.value!=='';let activeValue=null;const initialStamp=signature(safeRoute(getRoute));let preserved=manual;
+  let version=0,timer=null,controller=null,dead=false,previous='',source=null,manual=distanceInput.value!=='';let activeValue=null;let initialStamp=signature(safeRoute(getRoute));let preserved=manual;
   const alive=()=>!dead&&isCurrent()&&box.isConnected;
   function message(value){status.textContent=value;status.hidden=!value;box.hidden=!value&&credit.hidden;}
-  function update(value,kind){distanceInput.value=value;source=kind;activeValue=kind?String(value):null;onDistance(value,kind);}
+  function update(value,kind,routeData=null){distanceInput.value=value;source=kind;activeValue=kind?String(value):null;onDistance(value,kind,routeData);}
   async function lookup(route,stamp,ticket){if(!alive()||ticket!==version||manual)return;const here=new AbortController();controller=here;const timeout=setTimeout(()=>here.abort(),40000);try{
     message('Calculating road distance…');const bearer=typeof token==='function'?await token():token;if(!alive()||ticket!==version||manual)return;
     if(!bearer){message('Sign in to calculate km.');return;}
@@ -41,7 +42,7 @@ export function attachRateLocations({getRoute,routeFields=[],distanceInput,token
     const first=data.routes?.find(r=>Number.isFinite(r?.km)&&r.km>0);
     if(!response.ok||!first){message(routeFailureMessage(response.status,data));return;}
     const mode=data.mode==='heavy_truck'?'truck estimate':data.mode==='light_truck'?'light truck estimate':'car-route estimate';const provider=data.provider==='openrouteservice'?'openrouteservice':'Geoapify';
-    const kind=`${provider} · ${mode}`;update(String(first.km),kind);message(`${mode} · ${data.postalCentroids?'postal centroid · ':''}editable`);credit.replaceChildren();const a=document.createElement('a');a.textContent=provider;a.href=provider==='openrouteservice'?'https://openrouteservice.org/':'https://www.geoapify.com/';a.rel='noopener noreferrer';a.target='_blank';const osm=document.createElement('a');osm.textContent='OpenStreetMap contributors';osm.href='https://www.openstreetmap.org/copyright';osm.rel='noopener noreferrer';osm.target='_blank';credit.append('© ',a,provider==='openrouteservice'?' by HeiGIT · Data from ':' · © ',osm);if(data.postalCentroids){const geo=document.createElement('a');geo.textContent='GeoNames';geo.href='https://www.geonames.org/';geo.rel='noopener noreferrer';geo.target='_blank';credit.append(' · Postal coordinates © ',geo);}credit.hidden=false;
+    const kind=`${provider} · ${mode}`;update(String(first.km),kind,{...data,...route});message(`${mode} · ${data.postalCentroids?'postal centroid · ':''}editable`);credit.replaceChildren();const a=document.createElement('a');a.textContent=provider;a.href=provider==='openrouteservice'?'https://openrouteservice.org/':'https://www.geoapify.com/';a.rel='noopener noreferrer';a.target='_blank';const osm=document.createElement('a');osm.textContent='OpenStreetMap contributors';osm.href='https://www.openstreetmap.org/copyright';osm.rel='noopener noreferrer';osm.target='_blank';credit.append('© ',a,provider==='openrouteservice'?' by HeiGIT · Data from ':' · © ',osm);if(data.postalCentroids){const geo=document.createElement('a');geo.textContent='GeoNames';geo.href='https://www.geonames.org/';geo.rel='noopener noreferrer';geo.target='_blank';credit.append(' · Postal coordinates © ',geo);}credit.hidden=false;
   }catch(e){if(alive()&&ticket===version&&!manual)message(e.name==='AbortError'?'Route timed out. Enter km manually.':'Route unavailable. Enter km manually.');}finally{clearTimeout(timeout);}}
   function refresh(force=false){const route=safeRoute(getRoute),stamp=signature(route);if(!force&&stamp===previous)return;previous=stamp;clearTimeout(timer);controller?.abort();const ticket=++version;credit.hidden=true;if(preserved&&route&&stamp!==initialStamp){preserved=false;manual=false;update('',null);}
     if(manual){message('');return;}
@@ -50,6 +51,12 @@ export function attachRateLocations({getRoute,routeFields=[],distanceInput,token
     message('Calculating road distance…');timer=setTimeout(()=>lookup(route,stamp,ticket),150);
   }
   function lockManual(){preserved=false;manual=true;source=null;activeValue=null;version++;clearTimeout(timer);controller?.abort();credit.hidden=true;message('');onDistance(distanceInput.value,null);}
+  function applyRoute(km,kind,data){
+    if(!alive()||!Number.isFinite(Number(km))||Number(km)<=0)return false;
+    version++;clearTimeout(timer);controller?.abort();
+    manual=true;preserved=true;initialStamp=signature(safeRoute(getRoute));previous=initialStamp;
+    credit.hidden=true;update(String(km),kind,data);message('Selected road route · editable');return true;
+  }
   function onRoute(e){if(!e.isComposing)refresh();}for(const field of routeFields){field?.addEventListener('input',onRoute);field?.addEventListener('change',onRoute);field?.addEventListener('compositionend',onRoute);}distanceInput.addEventListener('input',lockManual);refresh(true);
-  return {destroy(){dead=true;version++;clearTimeout(timer);controller?.abort();for(const field of routeFields){field?.removeEventListener('input',onRoute);field?.removeEventListener('change',onRoute);field?.removeEventListener('compositionend',onRoute);}distanceInput.removeEventListener('input',lockManual);box.remove();},refresh(){refresh(true);},getSource(){return source;}};
+  return {applyRoute,destroy(){dead=true;version++;clearTimeout(timer);controller?.abort();for(const field of routeFields){field?.removeEventListener('input',onRoute);field?.removeEventListener('change',onRoute);field?.removeEventListener('compositionend',onRoute);}distanceInput.removeEventListener('input',lockManual);box.remove();},refresh(){refresh(true);},getSource(){return source;}};
 }

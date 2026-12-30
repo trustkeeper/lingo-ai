@@ -1,4 +1,5 @@
 import {attachPostalSuggestions} from './postal-lookup.js';
+import {attachRateMap} from './rate-map.js?rev=1';
 const VEHICLES = Object.freeze({
   '3.5t': 'Van 3.5t', '6m': 'Solo · 6 m', '7m': 'Solo · 7 m', '8m': 'Solo · 8 m', '9m': 'Solo · 9 m',
   '13.6m': '13.6 LDM', other: 'Other (legacy)'
@@ -239,6 +240,39 @@ function select(name, label, options, value = '', required = false) {
   field.value = value;
   return { field, wrap: el('label', {}, label, field) };
 }
+function soloLengthField(name,label,options={}){
+  const item=input(name,label,{type:'number',step:'0.01',min:'6',max:'9',inputmode:'decimal',...options});
+  const presets=select(name+'Preset','Choose '+label,[['','⌄'],['6','6 m'],['7.2','7.2 m'],['8','8 m'],['9','9 m']]);
+  presets.field.className='solo-preset';
+  presets.field.addEventListener('change',()=>{if(!presets.field.value)return;item.field.value=presets.field.value;presets.field.value='';item.field.dispatchEvent(new Event('input',{bubbles:true}));item.field.dispatchEvent(new Event('change',{bubbles:true}));});
+  item.wrap=el('div',{class:'rate-solo-field'},el('span',{},label),el('div',{class:'solo-length-line'},item.field,presets.field));
+  return item;
+}
+const ROUTE_KEYS=['origin_country','origin_postcode','origin_city','destination_country','destination_postcode','destination_city','vehicle_type'];
+function routeKey(route){return JSON.stringify(ROUTE_KEYS.map(k=>String(route?.[k]||'').trim().normalize('NFC').toUpperCase()));}
+function routeForRow(row){const d=detailsOf(row);return {origin_country:row.origin_country,origin_postcode:row.origin_postcode,origin_city:d.origin_city||'',destination_country:row.destination_country,destination_postcode:row.destination_postcode,destination_city:d.destination_city||'',vehicle_type:row.vehicle_type};}
+function routePoint(raw){return Array.isArray(raw)&&raw.length===2&&Number.isFinite(raw[0])&&Number.isFinite(raw[1])&&Math.abs(raw[0])<=180&&Math.abs(raw[1])<=90?raw.map(v=>Math.round(v*1e5)/1e5):null;}
+export function packRouteSnapshot(result,route){
+  const first=result?.routes?.[0],km=Number(first?.km);
+  if(!Number.isFinite(km)||km<=0||km>100000)return null;
+  const path=(Array.isArray(first.path)?first.path.slice(0,2000):[]).map(routePoint).filter(Boolean);
+  const pts=(Array.isArray(result.points)?result.points.slice(0,7):[]).map(routePoint).filter(Boolean);
+  const normalizeWaypoints=entries=>(Array.isArray(entries)?entries.slice(0,5):[]).map(w=>{
+    const point=routePoint(w?.coordinates)||routePoint([w?.lon,w?.lat]);
+    if(w?.country&&w?.postcode)return {country:String(w.country).slice(0,2),postcode:String(w.postcode).slice(0,14),city:String(w.city||'').slice(0,160),...(point?{coordinates:point}:{})};
+    return point?{lon:point[0],lat:point[1],coordinates:point}:null;
+  }).filter(Boolean);
+  const waypoints=normalizeWaypoints(result.waypoints),resolvedWaypoints=normalizeWaypoints(result.resolvedWaypoints||result.waypoints);
+  const keys=Object.fromEntries(ROUTE_KEYS.map(k=>[k,String(route?.[k]||'').trim().slice(0,160)]));
+  return {...keys,version:1,provider:result.provider==='openrouteservice'?'openrouteservice':'Geoapify',mode:['heavy_truck','light_truck','drive'].includes(result.mode)?result.mode:'drive',postalCentroids:result.postalCentroids===true,geometry:path.length>=2,points:pts,waypoints,resolvedWaypoints,routes:[{km,path,minutes:Number.isFinite(first.minutes)?first.minutes:null}]};
+}
+function validSavedRoute(value,route,requireGeometry=false){
+  if(!value||routeKey(value)!==routeKey(route))return null;
+  const normalized=packRouteSnapshot(value,route);
+  if(!normalized||requireGeometry&&!normalized.geometry)return null;
+  return normalized;
+}
+function routeSourceFor(plan){const mode=plan.mode==='heavy_truck'?'truck estimate':plan.mode==='light_truck'?'light truck estimate':'car-route estimate';return plan.provider+' · '+mode+(plan.geometry?' · selected route':'');}
 function check(name, label, value = false) {
   const field = el('input', { name, 'aria-label':label, type: 'checkbox' });
   field.checked = value;
@@ -260,10 +294,10 @@ function loadLabel(row) {
   ].filter(Boolean).join(' · ');
 }
 
-export function createRateHistory({root, supabase, userId, routePicker, locationPicker, onRows, isCurrent = () => true}) {
+export function createRateHistory({root, supabase, userId, routePicker, locationPicker, requestRoute, onRows, isCurrent = () => true}) {
   if (!root || !userId || !supabase?.from) throw new TypeError('Shipment history requires a private workspace and user ID.');
   let disposed = false, rows = [], matches = [], visibleLimit = VIEW_PAGE_SIZE, loading = false;
-  let controller, editClosing, editorState, writing = false, loadNumber = 0, capped = false, historyError = '';
+  let controller, editClosing, editorState, historyMap, historyMapRow, writing = false, loadNumber = 0, capped = false, historyError = '';
   const expandedGroups = new Map();
   const alive = () => !disposed && isCurrent();
   const header = el('div', { class: 'rate-row rate-history-heading' });
@@ -282,7 +316,7 @@ export function createRateHistory({root, supabase, userId, routePicker, location
     carrier: input('carrier', 'Carrier', { maxlength:'160', autocomplete:'off' }),
     month: input('month', 'Month', { type:'month' }),
     vehicle: select('vehicle', 'Vehicle filter', [['', 'All vehicles'], ...VEHICLE_CHOICES]),
-    soloMetres:input('soloMetres','Solo length (m)', {type:'number',step:'0.01',min:'6',max:'9',placeholder:'All lengths',inputmode:'decimal'})
+    soloMetres:soloLengthField('soloMetres','Solo length (m)', {placeholder:'All lengths'})
   };
   filters.append(...Object.values(filterFields).map(f => f.wrap));
   function showSoloFilter(){const yes=filterFields.vehicle.field.value==='solo';filterFields.soloMetres.wrap.hidden=!yes;if(!yes)filterFields.soloMetres.field.value='';}
@@ -316,14 +350,16 @@ export function createRateHistory({root, supabase, userId, routePicker, location
     for (const row of items) {
       const m = shipmentMetrics(row);
       const edit = button('Edit');
+      const map = button('Map');
       const remove = button('Delete');
       edit.setAttribute('aria-label', 'Edit shipment ' + laneText(row));
       remove.setAttribute('aria-label', 'Delete shipment ' + laneText(row));
-      edit.disabled = remove.disabled = writing;
+      edit.disabled = remove.disabled = writing;map.disabled=writing||typeof requestRoute!=='function';
+      map.setAttribute('aria-label','View route map '+laneText(row));
       edit.addEventListener('click', () => openEditor(row));
       remove.addEventListener('click', () => deleteShipment(row));
       const d = detailsOf(row);
-      body.append(el('tr',{},
+      const tr=el('tr',{},
         el('td',{},printableDate(row.sale_date)),
         locationCell(row.origin_country,row.origin_postcode,d.origin_city),
         locationCell(row.destination_country,row.destination_postcode,d.destination_city),
@@ -336,18 +372,21 @@ export function createRateHistory({root, supabase, userId, routePicker, location
         el('td',{},euro(row.carrier_price)),
         el('td',{},m.carrierPerKm == null ? '—' : euro(m.carrierPerKm)),
         el('td',{},m.vsEuroPerKm != null && m.vsEuroPerKm > 0 ? '+' + euro(m.vsEuroPerKm) : euro(m.vsEuroPerKm)),
-        el('td',{},el('div',{class:'rate-actions'},edit,remove))));
+        el('td',{},el('div',{class:'rate-actions'},map,edit,remove)));
+      body.append(tr);
+      map.addEventListener('click',()=>openHistoryMap(row,tr));
     }
     table.append(body);
     return el('div',{class:'rate-table-wrap',tabindex:'0','aria-label':'Shipment table, scroll for more columns'},table);
   }
   function paint() {
     if (!alive()) return;
+    closeHistoryMap();
     matches = sortShipmentRows(filterShipmentRows(rows, filtersNow()),sortField, sortDirection);
     download.disabled = loading || !matches.length || !!historyError;
     add.disabled = loading || !!historyError || writing;
     reload.disabled = loading || writing;
-    filters.querySelectorAll('input, select, button').forEach(node => { node.disabled = !rows.length || !!historyError; });
+    filters.querySelectorAll('input, select, button').forEach(node => { node.disabled = writing || !rows.length || !!historyError; });
     if (historyError) status.textContent = historyError;
     else if (loading) status.textContent = 'Loading shipment history…';
     else if (!rows.length) status.textContent = 'No completed shipments recorded. Use “Add shipment” to start.';
@@ -392,6 +431,33 @@ export function createRateHistory({root, supabase, userId, routePicker, location
     }
   }
 
+  function closeHistoryMap(){
+    historyMap?.destroy?.();historyMap=null;historyMapRow?.remove();historyMapRow=null;
+  }
+  function openHistoryMap(row,tr){
+    if(!alive()||loading||writing||typeof requestRoute!=='function')return;
+    if(historyMapRow?.previousElementSibling===tr){closeHistoryMap();return;}
+    closeHistoryMap();
+    const d=detailsOf(row),route=routeForRow(row);
+    const host=el('div',{class:'rate-saved-map-host'});
+    const caption=el('div',{class:'rate-note'},'Recorded distance: '+displayAmountKms(row)+(validSavedRoute(d.route_plan,route,true)?' · Saved estimated route':' · Route not previously saved'));
+    historyMapRow=el('tr',{class:'rate-map-history-row'},el('td',{colspan:'11'},caption,host));tr.after(historyMapRow);
+    const thisRow=historyMapRow;
+    historyMap=attachRateMap({host,getRoute:()=>route,getSavedRoute:()=>validSavedRoute(d.route_plan,route,true),requestRoute,
+      history:true,isCurrent:()=>alive()&&historyMapRow===thisRow&&thisRow.isConnected,
+      onApply:async snapshot=>{
+        if(!alive()||writing||historyMapRow!==thisRow)throw new Error('Shipment is no longer available.');
+        const plan=packRouteSnapshot(snapshot,route);if(!plan?.geometry)throw new Error('No road geometry to save.');
+        writing=true;let saved=false;
+        try{
+          const payload={distance_km:plan.routes[0].km,load_details:{...d,route_plan:plan,distance_source:routeSourceFor(plan)},updated_at:new Date().toISOString()};
+          const {data,error}=await supabase.from('shipments').update(payload).eq('id',row.id).eq('user_id',userId).select('id').maybeSingle();
+          if(error||data?.id!==row.id)throw new Error('Could not confirm route save.');
+          saved=true;if(alive())await refresh();
+        }finally{writing=false;if(saved&&alive())paint();}
+      }});
+    historyMap.open();thisRow.scrollIntoView?.({block:'nearest',inline:'start'});
+  }
   function closeEditor() {
     editClosing?.();
     editClosing = undefined;
@@ -400,6 +466,7 @@ export function createRateHistory({root, supabase, userId, routePicker, location
   }
   function openEditor(row = null) {
     if (!alive() || loading || writing) return;
+    closeHistoryMap();
     if (editorState) {
       if (editorState.id === (row?.id ?? null)) { editHost.querySelector('input')?.focus(); return; }
       if (editorState.dirty && !confirm('Discard the changes in the open shipment editor?')) return;
@@ -415,20 +482,21 @@ export function createRateHistory({root, supabase, userId, routePicker, location
       distance_km: input('distance_km','Distance (km)', {type:'number', step:'0.1', min:'0.1', max:'100000', value:row?.distance_km ?? '', placeholder:'Optional'}),
       carrier_price: input('carrier_price','Carrier price (EUR)', {type:'number', step:'0.01', min:'0.01', max:'10000000', required:'', value:row?.carrier_price ?? ''}),
       vehicle_type: select('vehicle_type','Vehicle', [['','Choose a vehicle'], ...VEHICLE_CHOICES], row ? (soloType(row.vehicle_type)?'solo':row.vehicle_type || '') : '13.6m', true),
-      solo_length: input('solo_length','Solo length (m)',{type:'number',step:'0.01',min:'6',max:'9',inputmode:'decimal',value:soloLengthOf(row)??''}),
+      solo_length: soloLengthField('solo_length','Solo length (m)',{value:soloLengthOf(row)??''}),
       vehicle_other: input('vehicle_other','Other vehicle name', {maxlength:'80', value:d.vehicle_other || ''}),
       body_type: select('body_type','Type', [['','Choose a type'], ...Object.entries(BODIES)], row ? row.body_type || '' : 'curtain', true),
       body_other: input('body_other','Other type name', {maxlength:'80', value:d.body_other || ''}),
+      loading_m: input('loading_m','LDM (m)', {type:'number', step:'0.01', min:'0', max:'25', value:row ? d.loading_m ?? '' : '13.6'}),
+      weight_t: input('weight_t','Weight (t)', {type:'number', step:'0.001', min:'0', max:'200', value:row ? d.weight_t ?? '' : '24'}),
       client_name: input('client_name','Client (optional)', {maxlength:'160', value:row?.client_name || ''}),
       carrier_name: input('carrier_name','Carrier (optional)', {maxlength:'160', value:d.carrier_name || ''}),
-      weight_t: input('weight_t','Weight (t)', {type:'number', step:'0.001', min:'0', max:'200', value:row ? d.weight_t ?? '' : '24'}),
-      loading_m: input('loading_m','LDM', {type:'number', step:'0.01', min:'0', max:'25', value:row ? d.loading_m ?? '' : '13.6'}),
       adr: check('adr','ADR',d.adr === true),
       tail_lift: check('tail_lift','Tail lift',d.tail_lift === true)
     };
     const remarks = el('textarea',{name:'notes', rows:'2', maxlength:'3000'});
     remarks.value = row?.notes || '';
     const routeHost = el('div',{class:'rate-history-route'});
+    const mapHost=el('div',{class:'rate-form-map-host'});
     const metrics = el('p',{class:'rate-note rate-history-metrics','aria-live':'polite'});
     const save = button(row ? 'Save shipment' : 'Add completed shipment','submit','primary-action');
     const cancel = button('Cancel');
@@ -449,6 +517,7 @@ export function createRateHistory({root, supabase, userId, routePicker, location
       return {origin_country:o.country,origin_postcode:o.postcode,origin_city:o.city,destination_country:t.country,destination_city:t.city,
         destination_postcode:t.postcode,vehicle_type:vehicleValue()};
     };
+    let routePlan=validSavedRoute(d.route_plan,route());
     const placeFlags={origin:countryFlag(''),destination:countryFlag('')};
     for(const side of ['origin','destination']){
       f[side].wrap.classList.add('rate-location-field');
@@ -459,15 +528,15 @@ export function createRateHistory({root, supabase, userId, routePicker, location
       placeFlags[side].dataset.country=code;
       f[side].wrap.classList.toggle('has-country',Boolean(code));
     }}
-    let lastVehicle=getValue('vehicle_type'),lastLength=getValue('solo_length');
+    let lastVehicle=getValue('vehicle_type');
     function applyVehicleDefaults(){
-      const type=getValue('vehicle_type'),length=getValue('solo_length');
+      const type=getValue('vehicle_type');
       if(type!==lastVehicle){
         if(type==='solo')f.solo_length.field.value='6';
         const defaults=type==='solo'?['3.5','6']:type==='3.5t'?['1','4']:type==='13.6m'?['24','13.6']:['',''];
         [f.weight_t.field.value,f.loading_m.field.value]=defaults;
-      }else if(type==='solo'&&length!==lastLength&&validSoloLength(length)!==null){f.loading_m.field.value=length;}
-      lastVehicle=type;lastLength=getValue('solo_length');
+      }
+      lastVehicle=type;
       enableCustomLabels();preview();
     }
     function enableCustomLabels() {
@@ -488,7 +557,7 @@ export function createRateHistory({root, supabase, userId, routePicker, location
     form.append(el('h3',{},row ? 'Edit shipment' : 'New completed shipment'),
       el('div',{class:'rate-fields'},...Object.entries(f).filter(([k])=>!['adr','tail_lift'].includes(k)).map(([,field])=>field.wrap)),
       el('div',{class:'rate-compact-flags'},f.adr.wrap,f.tail_lift.wrap),
-      routeHost,el('label',{},'Notes (optional)',remarks),metrics,formStatus,
+      routeHost,mapHost,el('label',{},'Notes (optional)',remarks),metrics,formStatus,
       el('div',{class:'rate-actions'},save,cancel));
     editHost.replaceChildren(form);
     const stopPostal=[attachPostalSuggestions(f.origin.field),attachPostalSuggestions(f.destination.field)];
@@ -496,11 +565,11 @@ export function createRateHistory({root, supabase, userId, routePicker, location
       field.addEventListener('input',applyVehicleDefaults);
       field.addEventListener('change',applyVehicleDefaults);
     }
-    let routeClean;
+    let routeClean,saveGeometryAbort;
     try {
       if (typeof locationPicker === 'function') {
         routeClean = locationPicker({getRoute:route,routeFields:[f.origin.field,f.destination.field,f.vehicle_type.field,f.solo_length.field],
-          distanceInput:f.distance_km.field,isCurrent:liveForm,statusHost:routeHost,onDistance:(km,source)=>{distanceSource=source||(km?'manual':null);preview();}});
+          distanceInput:f.distance_km.field,isCurrent:liveForm,statusHost:routeHost,onDistance:(km,source,snapshot)=>{distanceSource=source||(km?'manual':null);if(snapshot)routePlan=packRouteSnapshot(snapshot,route());preview();}});
       } else if (typeof routePicker === 'function') {
         routeClean = routePicker({host:routeHost,getRoute:route,isCurrent:liveForm,onDistance:(km)=>{
           if (!liveForm() || !Number.isFinite(Number(km)) || Number(km)<=0) return;
@@ -508,7 +577,29 @@ export function createRateHistory({root, supabase, userId, routePicker, location
         }});
       }
     } catch { routeHost.textContent = 'Route unavailable. Enter km manually.'; }
+    const mapControl=typeof requestRoute==='function'?attachRateMap({host:mapHost,getRoute:route,getSavedRoute:()=>validSavedRoute(routePlan,route(),true),requestRoute,isCurrent:liveForm,
+      onApply:snapshot=>{
+        if(!liveForm()||writing)throw new Error('Shipment editor is closed.');
+        const plan=packRouteSnapshot(snapshot,route());
+        if(!plan?.geometry)throw new Error('No road geometry to apply.');
+        if(routeKey(snapshot)!==routeKey(route()))throw new Error('Loading or delivery changed. Calculate the route again.');
+        routePlan=plan;formState.dirty=true;
+        const kind=routeSourceFor(plan);
+        if(!routeClean?.applyRoute?.(plan.routes[0].km,kind,plan)){
+          f.distance_km.field.value=String(plan.routes[0].km);distanceSource=kind;preview();
+        }
+      }}):null;
+    let lastMapKey=routeKey(route());
+    function updateMapRoute(){
+      const key=routeKey(route());if(key===lastMapKey)return;lastMapKey=key;
+      if(routePlan&&routeKey(routePlan)!==key)routePlan=null;
+      mapControl?.refresh?.();
+    }
+    for(const field of [f.origin.field,f.destination.field,f.vehicle_type.field,f.solo_length.field]){
+      field.addEventListener('input',updateMapRoute);field.addEventListener('change',updateMapRoute);
+    }
     editClosing = () => {
+      saveGeometryAbort?.abort();mapControl?.destroy?.();
       stopPostal.forEach(stop=>stop());
       if (typeof routeClean === 'function') routeClean();
       else if (typeof routeClean?.destroy === 'function') routeClean.destroy();
@@ -539,6 +630,7 @@ export function createRateHistory({root, supabase, userId, routePicker, location
         client_name:getValue('client_name')||null,notes:remarks.value.trim()||null,
         load_details:{...d,weight_t:finiteNumber(getValue('weight_t')),loading_m:finiteNumber(getValue('loading_m')),
           solo_length_m:getValue('vehicle_type')==='solo'?validSoloLength(getValue('solo_length')):null,
+          route_plan:validSavedRoute(routePlan,route())||null,
           adr:f.adr.field.checked,tail_lift:f.tail_lift.field.checked,
           distance_source:confirmedDistance!==null ? distanceSource||'manual' : null,origin_city:o.city||null,destination_city:t.city||null,
           carrier_name:getValue('carrier_name')||null,vehicle_other:vehicle_type==='other'?getValue('vehicle_other'):null,
@@ -555,6 +647,30 @@ export function createRateHistory({root, supabase, userId, routePicker, location
       formStatus.textContent = 'Saving…';
       paint();
       try {
+        // For a new shipment, preserve the provider's actual road geometry even
+        // when the map was never opened. Never let geometry failure prevent saving.
+        const initialPlan=validSavedRoute(routePlan,route());
+        if(!editing&&initialPlan&&!initialPlan.geometry&&typeof requestRoute==='function'){
+          const abort=new AbortController();saveGeometryAbort=abort;
+          let timeout;
+          try{
+            formStatus.textContent='Saving road route…';
+            const timeoutPromise=new Promise((_,reject)=>{timeout=setTimeout(()=>{abort.abort();reject(new DOMException('Aborted','AbortError'));},8000);});
+            const data=await Promise.race([requestRoute({...route(),geometry:true,waypoints:[]},{signal:abort.signal}),timeoutPromise]);
+            if(!liveForm())return;
+            const plan=packRouteSnapshot(data,route());
+            if(plan?.geometry){
+              routePlan=plan;payload.load_details.route_plan=plan;
+              if(distanceSource&&distanceSource!=='manual'){
+                payload.distance_km=plan.routes[0].km;
+                distanceSource=routeSourceFor(plan);payload.load_details.distance_source=distanceSource;
+                f.distance_km.field.value=String(payload.distance_km);preview();
+              }
+            }
+          }catch{}finally{clearTimeout(timeout);saveGeometryAbort=null;abort.abort();}
+        }
+        if(!liveForm())return;
+        formStatus.textContent='Saving…';
         const q = editing
           ? supabase.from('shipments').update({...payload,updated_at:new Date().toISOString()}).eq('id',row.id).eq('user_id',userId)
           : supabase.from('shipments').insert({...payload,user_id:userId});
@@ -625,6 +741,6 @@ export function createRateHistory({root, supabase, userId, routePicker, location
   const ready = refresh();
   return {
     ready,refresh,
-    dispose: () => { disposed=true;controller?.abort();closeEditor();if (panel.parentNode===root) panel.remove(); }
+    dispose: () => { disposed=true;controller?.abort();closeHistoryMap();closeEditor();if (panel.parentNode===root) panel.remove(); }
   };
 }

@@ -1,0 +1,44 @@
+/* Map panel, local Leaflet styling; no external styles or tile preloading. */
+.rate-map-shell{display:block;width:100%;margin-top:8px;min-width:0}
+.rate-map-toggle{gap:7px;display:inline-flex;align-items:center;font-size:12px}
+.rate-map-toggle::before{content:'↝';font-weight:700;font-size:15px}
+.rate-map-panel{display:grid;grid-template-columns:1fr;gap:12px;border:1px solid #c5d0dc;border-radius:12px;background:#dce4ec;padding:14px;min-width:0;margin-top:8px;color:#29445b;box-shadow:0 6px 15px #20354a11;overflow:hidden}
+.rate-map-panel[hidden]{display:none}
+.rate-map-panel.is-opening{animation:map-reveal .20s ease-out both}
+.rate-map-panel.is-closing{animation:map-hide .16s ease-in both;pointer-events:none}
+@keyframes map-reveal{from{opacity:0;transform:translateY(-8px);clip-path:inset(0 0 95% 0)}to{opacity:1;transform:none;clip-path:inset(0)}}
+@keyframes map-hide{from{opacity:1;transform:none;clip-path:inset(0)}to{opacity:0;transform:translateY(-6px);clip-path:inset(0 0 95% 0)}}
+.rate-map-heading{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.rate-map-heading strong{font-size:14px;font-weight:650}
+.rate-map-badge{border:1px solid #acbfce;border-radius:999px;background:#e8eef3;font-size:11px;padding:4px 8px;font-weight:550}
+.rate-map-status{font-size:12px;color:#4b6072;margin:0;line-height:1.45}
+.rate-map-status[hidden],.rate-map-stops[hidden],.rate-map-badge[hidden]{display:none}
+.rate-map-canvas{position:relative;isolation:isolate;width:100%;height:clamp(245px,44vh,440px);min-height:245px;border:1px solid #aebfce;border-radius:10px;background:#c4d2dd;overflow:hidden;z-index:0}
+.rate-map-canvas.is-adding,.rate-map-canvas.is-adding .leaflet-grab{cursor:crosshair}
+.rate-map-canvas .leaflet-control-attribution{font-size:10px!important;color:#314b5d}
+.rate-map-canvas .leaflet-control-attribution a{color:#184b75}
+.rate-map-panel .leaflet-control-zoom a{color:#24475f}
+.rate-map-panel .leaflet-control-zoom a:hover{background:#e8eff5}
+.rate-map-pin{border:2px solid #fff;background:#176ba8;color:white;border-radius:50%;box-sizing:border-box;font:700 12px/21px Inter,Arial,sans-serif;text-align:center;box-shadow:0 1px 5px #1a304a70}
+.rate-map-pin.map-start{background:#247651}.rate-map-pin.map-end{background:#9e3f40}.rate-map-pin.map-via{background:#2469a0}
+.rate-map-toolbar{display:flex;gap:7px;align-items:flex-start;flex-wrap:wrap}
+.rate-map-waypoint-field{display:flex;flex-direction:column;gap:4px;flex:1 1 270px;min-width:0}
+.rate-map-input,.rate-map-waypoint-field .postal-options{width:100%;box-sizing:border-box;background:#eef3f7;color:#29445b;border:1px solid #a8bccc;border-radius:7px;padding:8px 10px;font:inherit;font-size:12px;min-height:36px}
+.rate-map-waypoint-field .postal-status{font-size:10px;color:#5d7180;margin:0}
+.rate-map-toolbar button,.rate-map-actions button{white-space:nowrap;min-height:36px}
+.rate-map-toolbar [aria-pressed=true]{background:#266b9d;color:white;border-color:#1b537c}
+.rate-map-help{font-size:11px;line-height:1.4;color:#526b80;margin:0}
+.rate-map-stops{list-style:none;padding:0;margin:0;display:grid;gap:5px}
+.rate-map-stop{display:grid;grid-template-columns:minmax(0,1fr) repeat(3,auto);align-items:center;gap:5px;padding:5px 7px;background:#e5edf3;border:1px solid #c0cfdc;border-radius:7px}
+.rate-map-stop-name{font-size:12px;overflow-wrap:anywhere;line-height:1.35}
+.rate-map-stop button{font-size:12px;min-width:30px;min-height:27px;padding:2px 6px}
+.rate-map-summary{display:flex;gap:10px;align-items:baseline;flex-wrap:wrap}
+.rate-map-distance{font-size:19px;color:#1b557f;line-height:1.2}
+.rate-map-meta{font-size:12px;color:#546a7a}
+.rate-map-actions{display:flex;align-items:center;justify-content:flex-end;gap:8px;flex-wrap:wrap;padding-top:3px}
+.rate-map-credit{font-size:10px;color:#607586;line-height:1.5;margin:0}
+.rate-map-credit a{color:#31668e;text-decoration:underline}
+.rate-map-panel button:focus-visible,.rate-map-panel input:focus-visible,.rate-map-toggle:focus-visible{outline:2px solid #2b79aa;outline-offset:2px}
+.rate-map-panel button:disabled,.rate-map-panel input:disabled{opacity:.55;cursor:not-allowed}
+@media(max-width:600px){.rate-map-panel{padding:10px;gap:9px}.rate-map-canvas{height:300px}.rate-map-toolbar button{flex:1 1 auto}.rate-map-waypoint-field{flex-basis:100%}.rate-map-actions button{flex:1 1 auto}.rate-map-summary{align-items:flex-start;flex-direction:column;gap:3px}}
+@media(prefers-reduced-motion:reduce){.rate-map-panel.is-opening,.rate-map-panel.is-closing{animation:none!important}}

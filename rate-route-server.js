@@ -126,25 +126,22 @@ function routePoint(raw) {
   return raw.slice(0,2).map(p=>Math.round(p * 100000)/100000);
 }
 
-function sampleGeometry(raw) {
+function sampleGeometry(raw, limit=120, required=[]) {
   const coordinates = raw?.type === 'MultiLineString' && Array.isArray(raw.coordinates)
     ? raw.coordinates.flat() : raw?.type === 'LineString' ? raw.coordinates : [];
   if (!Array.isArray(coordinates)) return [];
-  const sampled = [];
   if (coordinates.length < 2) return [];
-  const stride = Math.max(1, Math.ceil(coordinates.length / 119));
-  for (let i=0; i<coordinates.length; i+=stride) {
-    if (validCoordinates(coordinates[i])) sampled.push(routePoint(coordinates[i]));
-  }
-  const last = coordinates.at(-1);
-  if (validCoordinates(last)) {
-    const point = routePoint(last);
-    if (!sampled.length || sampled.at(-1).some((n, i)=>n !== point[i])) sampled.push(point);
-  }
-  return sampled;
+  // Uniformly keep real provider vertices, including endpoint and via indices.
+  // Never synthesize coordinates, and cap the response to a bounded route size.
+  const indexes=new Set([0,coordinates.length-1]);
+  for(const n of (Array.isArray(required)?required:[]))if(Number.isInteger(n)&&n>=0&&n<coordinates.length&&indexes.size<limit)indexes.add(n);
+  const slots=Math.max(1,limit-indexes.size);
+  const stride=Math.max(1,Math.ceil((coordinates.length-2)/slots));
+  for(let i=1;i<coordinates.length-1&&indexes.size<limit;i+=stride)indexes.add(i);
+  return [...indexes].sort((a,b)=>a-b).map(i=>coordinates[i]).filter(validCoordinates).map(routePoint);
 }
 
-function parseRoute(feature, kind) {
+function parseRoute(feature, kind, pathLimit=120) {
   const properties = feature?.properties;
   if (!properties || !Number.isFinite(properties.distance) || properties.distance <= 0 ||
       !/^met(?:er|re)s?$/i.test(properties.distance_units || '')) return null;
@@ -153,17 +150,17 @@ function parseRoute(feature, kind) {
   return {
     kind, km, minutes,
     toll:properties.toll === true, ferry:properties.ferry === true,
-    path:sampleGeometry(feature.geometry)
+    path:sampleGeometry(feature.geometry,pathLimit)
   };
 }
 
-async function getRoutes(from, to, mode, kind, env) {
+async function getRoutes(from, to, mode, kind, env, via=[], detailed=false) {
   const data = await fetchGeo('/v1/routing', {
     mode, type:kind, units:'metric', format:'geojson',
-    waypoints:[from,to].map(([lon,lat]) => lat + ',' + lon).join('|')
+    waypoints:[from,...via,to].map(([lon,lat]) => lat + ',' + lon).join('|')
   }, env);
   return (Array.isArray(data?.features) ? data.features : []).slice(0,3)
-    .map(feature => parseRoute(feature, kind)).filter(Boolean);
+    .map(feature => parseRoute(feature, kind,detailed?1500:120)).filter(route=>route&&(!detailed||route.path.length>=2));
 }
 // Openrouteservice Standard supports commercial use; results are CC BY-SA 4.0.
 // Endpoint migration: https://ask.openrouteservice.org/t/deprecating-api-openrouteservice-org-in-favour-of-api-heigit-org/7912
@@ -309,6 +306,49 @@ async function orsRoutes(start,end,mode,env){
   const profile=mode==='heavy_truck'?'driving-hgv':'driving-car';
   return {routes:await orsRouteForProfile(start,end,profile,env),mode};
 }
+// Map geometry is requested only when useful. Never replace a routed path by a
+// straight-line estimate, and never use a matrix for an explicitly chosen via route.
+function decodeOrsPolyline(encoded, required=[]){
+  if(typeof encoded!=='string'||!encoded||encoded.length>2000000)return [];
+  let i=0,lat=0,lon=0;const points=[];
+  function read(){
+    let shift=0,result=0,byte;
+    do{
+      if(i>=encoded.length||shift>30)throw new Error('Invalid encoded route');
+      byte=encoded.charCodeAt(i++)-63;if(byte<0||byte>63)throw new Error('Invalid encoded route');
+      result|=(byte&31)<<shift;shift+=5;
+    }while(byte>=32);
+    return result&1?~(result>>>1):result>>>1;
+  }
+  try{
+    while(i<encoded.length){lat+=read();lon+=read();const point=[lon/1e5,lat/1e5];if(!validCoordinates(point))return [];points.push(point);}
+  }catch{return [];}
+  return sampleGeometry({type:'LineString',coordinates:points},1500,required);
+}
+async function orsMapRoutes(points,mode,env){
+  const profile=mode==='heavy_truck'?'driving-hgv':'driving-car';
+  const base='/openrouteservice/v2/directions/'+profile;
+  const body={coordinates:points,instructions:false,geometry:true,units:'m'};
+  const data=await orsJson(base+'/json',{},env,body,'directions',15000);
+  const routes=(Array.isArray(data?.routes)?data.routes:[]).slice(0,3).map(raw=>{
+    const route=routeSummary(raw?.summary,'balanced');
+    if(!route)return null;
+    const path=typeof raw?.geometry==='string'?decodeOrsPolyline(raw.geometry,raw?.way_points||[]):sampleGeometry(raw?.geometry,1500,raw?.way_points||[]);
+    return path.length>=2&&approximateKm(path[0],points[0])<=10&&approximateKm(path.at(-1),points.at(-1))<=10?{...route,path}:null;
+  }).filter(Boolean);
+  if(!routes.length)throw {routeCode:'route_geometry',stage:'directions'};
+  return {routes,mode};
+}
+function inputWaypoint(raw){
+  if(!raw||typeof raw!=='object'||Array.isArray(raw))return null;
+  if(Object.hasOwn(raw,'lat')||Object.hasOwn(raw,'lon')){
+    if(typeof raw.lat!=='number'||typeof raw.lon!=='number'||!validCoordinates([raw.lon,raw.lat]))return null;
+    const point=routePoint([raw.lon,raw.lat]);return {kind:'map',point};
+  }
+  if(raw.city!=null&&(typeof raw.city!=='string'||raw.city.length>160))return null;
+  const place=inputPlace(raw.country,raw.postcode,raw.city);
+  return place?{kind:'postal',place,city:typeof raw.city==='string'?raw.city.trim():''}:null;
+}
 function distinctRoutes(routes) {
   return routes.filter((route, i) => !routes.slice(0,i).some(other =>
     Math.abs(route.km-other.km) < 1 &&
@@ -319,7 +359,7 @@ function distinctRoutes(routes) {
 export async function handleRateRoute(request, env) {
   if (request.method !== 'POST') return fail(405,'method','Use POST for a route lookup.');
   const declaredBytes = Number(request.headers.get('Content-Length'));
-  if (declaredBytes > 2048) return fail(413,'bad_input','Route request is too large.');
+  if (declaredBytes > 8192) return fail(413,'bad_input','Route request is too large.');
   let payload;
   try {
     let length=0, body='';
@@ -330,7 +370,7 @@ export async function handleRateRoute(request, env) {
       const {value,done} = await reader.read();
       if (done) break;
       length+=value.byteLength;
-      if (length>2048) { await reader.cancel(); return fail(413,'bad_input','Route request is too large.'); }
+      if (length>8192) { await reader.cancel(); return fail(413,'bad_input','Route request is too large.'); }
       body+=decoder.decode(value,{stream:true});
     }
     payload = JSON.parse(body+decoder.decode());
@@ -338,12 +378,17 @@ export async function handleRateRoute(request, env) {
   const from = inputPlace(payload?.origin_country,payload?.origin_postcode,payload?.origin_city);
   const to = inputPlace(payload?.destination_country,payload?.destination_postcode,payload?.destination_city);
   if (!from || !to) return fail(400,'bad_input','Enter full postcodes and two-letter country codes for both endpoints.');
-  if (from.code===to.code && from.compact===to.compact) return fail(422,'postcode','Both points have the same postcode. Enter the actual local distance manually.');
+  if(payload?.geometry!==undefined&&typeof payload.geometry!=='boolean')return fail(400,'bad_input','Invalid route geometry option.');
+  if(payload?.waypoints!==undefined&&(!Array.isArray(payload.waypoints)||payload.waypoints.length>5))return fail(400,'bad_input','Enter up to five intermediate waypoints.');
+  const via=(payload?.waypoints||[]).map(inputWaypoint);
+  if(via.some(point=>!point))return fail(400,'bad_input','Enter a valid intermediate postcode, or select a point on the map.');
+  const detailed=payload?.geometry===true||via.length>0;
+  if (!via.length && from.code===to.code && from.compact===to.compact) return fail(422,'postcode','Both points have the same postcode. Enter the actual local distance manually.');
   const useOrs=Boolean(env?.ORS_API_KEY);
   if (!useOrs && !env?.RATE_GEOAPIFY_API_KEY) return fail(503,'route_not_configured','Automatic routes need the free openrouteservice API key (ORS_API_KEY). Enter kilometres manually until configured.');
   const equipmentMode=Object.hasOwn(allowedModes,payload?.vehicle_type)?allowedModes[payload.vehicle_type]:'drive';
   const mode=useOrs&&equipmentMode==='light_truck'?'drive':equipmentMode;
-  const key = [useOrs?'ors':'geo',from.code,from.compact,from.cityKey,to.code,to.compact,to.cityKey,mode].join(':');
+  const key = JSON.stringify([useOrs?'ors':'geo',from.code,from.compact,from.cityKey,to.code,to.compact,to.cityKey,mode,detailed,via.map(v=>v.kind==='map'?v.point:[v.place.code,v.place.compact,v.place.cityKey])]);
   const cached = getCached(routeCache, key);
   if (cached) return result(200,cached);
   if (busy || Date.now()-lastRequest < 1800) return limited();
@@ -353,17 +398,31 @@ export async function handleRateRoute(request, env) {
     const [start,end]=await Promise.all([resolvePoint(from,env,'loading',useOrs),resolvePoint(to,env,'delivery',useOrs)]);
     if (!start) return fail(422,'loading_postcode','Loading postcode not found. Check the code or enter km manually.');
     if (!end) return fail(422,'delivery_postcode','Delivery postcode not found. Check the code or enter km manually.');
-    const routed=useOrs?await orsRoutes(start.point,end.point,mode,env):{routes:await getRoutes(start.point,end.point,mode,'balanced',env),mode};
+    const stops=[];
+    for(let i=0;i<via.length;i++){
+      const v=via[i];
+      if(v.kind==='map'){
+        stops.push({lat:v.point[1],lon:v.point[0],coordinates:v.point,source:'selected map point'});
+      }else{
+        const resolved=await resolvePoint(v.place,env,'waypoint',useOrs);
+        if(!resolved)return result(422,{code:'waypoint_postcode',error:'Intermediate postcode not found.',waypointIndex:i});
+        stops.push({country:v.place.code,postcode:v.place.normalized,city:v.city,lon:routePoint(resolved.point)[0],lat:routePoint(resolved.point)[1],coordinates:routePoint(resolved.point),source:resolved.source});
+      }
+    }
+    const points=[routePoint(start.point),...stops.map(v=>v.coordinates),routePoint(end.point)];
+    const routed=useOrs
+      ?detailed?await orsMapRoutes(points,mode,env):await orsRoutes(start.point,end.point,mode,env)
+      :{routes:await getRoutes(start.point,end.point,mode,'balanced',env,points.slice(1,-1),detailed),mode};
     const balanced=routed.routes;
     if (!balanced.length) return providerFailure();
     let short = [];
     // A provider rejecting the additional route must not hide a valid first result.
-    if(!useOrs)try { short = await getRoutes(start.point,end.point,mode,'short',env); } catch {}
-    const data = {provider:useOrs?'openrouteservice':'Geoapify',mode:routed.mode,postalCentroids:start.source==='GeoNames postal centroid'||end.source==='GeoNames postal centroid',routes:distinctRoutes([...balanced,...short])};
+    if(!useOrs&&!detailed)try { short = await getRoutes(start.point,end.point,mode,'short',env); } catch {}
+    const data = {provider:useOrs?'openrouteservice':'Geoapify',mode:routed.mode,postalCentroids:start.source==='GeoNames postal centroid'||end.source==='GeoNames postal centroid'||stops.some(v=>v.source==='GeoNames postal centroid'),points,waypoints:stops,geometry:detailed,routes:distinctRoutes([...balanced,...short])};
     saveCached(routeCache,key,data,routeTtl,64);
     return result(200,data);
   } catch (error) {
-    const stage=['loading','delivery','directions','matrix','routing'].includes(error?.stage)?error.stage:'routing';
+    const stage=['loading','delivery','waypoint','directions','matrix','routing'].includes(error?.stage)?error.stage:'routing';
     const upstreamStatus=Number.isInteger(error?.status)&&error.status>=200&&error.status<=599?error.status:null;
     const transport=['dns','tls','timeout','redirect','connection','request'].includes(error?.transport)?error.transport:null;
     const upstreamCode=Number.isInteger(error?.upstreamCode)&&error.upstreamCode>=1000&&error.upstreamCode<=9999?error.upstreamCode:null;
@@ -374,6 +433,7 @@ export async function handleRateRoute(request, env) {
     if(error?.routeCode==='provider_timeout')return result(502,{code:'provider_timeout',error:'Routing provider timed out.',...diagnostic});
     if(error?.routeCode==='provider_http')return result(502,{code:'provider_http',error:'Routing provider returned an error.',...diagnostic});
     if(error?.routeCode==='provider_redirect')return result(502,{code:'provider_redirect',error:'Routing provider redirected; request safely stopped.',...diagnostic});
+    if(error?.routeCode==='route_geometry')return result(422,{code:'route_geometry',error:'The provider did not return usable road geometry. Existing distance was not changed.',...diagnostic});
     if(error?.routeCode==='route_no_road')return result(422,{code:'route_no_road',error:'No road route returned.',...diagnostic});
     if(['provider_network','provider_response'].includes(error?.routeCode))return result(502,{code:error.routeCode,error:'Routing provider unavailable.',...diagnostic});
     return providerFailure();

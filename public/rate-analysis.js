@@ -1,7 +1,7 @@
 import { estimateRate } from './rate-engine.js?rev=1';
-import { createRateHistory, parseShipmentLocation, soloVehicleType } from './rate-history.js?rev=7';
+import { createRateHistory, parseShipmentLocation, soloVehicleType } from './rate-history.js?rev=9';
 import { attachPostalSuggestions } from './postal-lookup.js';
-import { attachRateLocations } from './rate-location.js?rev=8';
+import { attachRateLocations, safeRoute, routeFailureMessage } from './rate-location.js?rev=9';
 
 const eur = new Intl.NumberFormat('en-IE',{style:'currency',currency:'EUR',maximumFractionDigits:0});
 const num = new Intl.NumberFormat('en-IE',{maximumFractionDigits:2});
@@ -120,8 +120,29 @@ export function mountRateAnalysis({root,supabase,userId,token,isCurrent}) {
   const toggleSolo=()=>{const show=form.elements.vehicle.value==='solo';root.querySelector('#calcSoloLength').hidden=!show;form.elements.soloLength.disabled=!show;form.elements.soloLength.required=show;};
   form.elements.vehicle.addEventListener('change',()=>{if(form.elements.vehicle.value==='solo'&&!form.elements.soloLength.value)form.elements.soloLength.value='6';toggleSolo();});toggleSolo();
   const routeControl=attachRateLocations({statusHost:root.querySelector('#rateCalculatorRoutes'),getRoute:()=>({...getRoute(),vehicle_type:selectedVehicle()}),routeFields:['origin','destination','vehicle','soloLength'].map(k=>form.elements[k]),distanceInput:form.elements.distance,token,isCurrent:alive,onDistance:(km,source)=>{if(source)form.elements.distance.dataset.source=source;else delete form.elements.distance.dataset.source;}});
+  async function requestMapRoute(payload,{signal}={}){
+    const checked=safeRoute(()=>payload);
+    if(!checked)throw new Error('Choose complete loading and delivery postcodes first.');
+    const sessionToken=typeof token==='function'?await token():token;
+    if(!sessionToken||!alive())throw new Error('Sign in to calculate a route.');
+    const waypoints=Array.isArray(payload.waypoints)?payload.waypoints:[];
+    if(waypoints.length>5)throw new Error('Maximum 5 intermediate waypoints.');
+    const body=JSON.stringify({...checked,geometry:true,waypoints});
+    const send=()=>fetch('/api/rate-route',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+sessionToken},body,signal});
+    let response=await send();
+    // Initial automatic km and opening a map may overlap. Retry once after busy window.
+    if(response.status===429&&!signal?.aborted){
+      await new Promise((resolve,reject)=>{let timer;const stop=()=>{clearTimeout(timer);reject(new DOMException('Aborted','AbortError'));};timer=setTimeout(()=>{signal?.removeEventListener('abort',stop);resolve();},2000);if(signal?.aborted)stop();else signal?.addEventListener('abort',stop,{once:true});});
+      if(!alive())throw new Error('Route calculator closed.');
+      response=await send();
+    }
+    const data=await response.json().catch(()=>({}));
+    if(!response.ok)throw new Error(routeFailureMessage(response.status,data));
+    if(!Array.isArray(data.routes?.[0]?.path)||data.routes[0].path.length<2)throw new Error('Road geometry was not returned.');
+    return data;
+  }
   const historyController=createRateHistory({
-    root:root.querySelector('#rateHistoryPanel'),supabase,userId,isCurrent:alive,
+    root:root.querySelector('#rateHistoryPanel'),supabase,userId,isCurrent:alive,requestRoute:requestMapRoute,
     locationPicker: options=>attachRateLocations({...options,token,isCurrent:()=>alive()&&(options.isCurrent?.()??true)}),
     onRows:(loaded,status)=>{ if(alive()){rows=Array.isArray(loaded)?loaded:[];historyStatus=status??{ok:true};} }
   });
